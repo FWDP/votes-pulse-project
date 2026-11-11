@@ -8,6 +8,7 @@ import dashboardRouter from './routes/dashboard'
 import reportsRouter from './routes/reports'
 import electionsRouter from './routes/elections'
 import mobileRouter from './routes/mobile'
+import authRouter from './routes/auth'
 import integrityRouter from './routes/integrity'
 import verificationRouter from './routes/verification'
 import { dbEnabled } from './db'
@@ -75,6 +76,7 @@ app.use('/api/dashboard', dashboardRouter)
 app.use('/api/reports', reportsRouter)
 app.use('/api/elections', electionsRouter)
 app.use('/api/mobile', mobileRouter)
+app.use('/api/auth', authRouter)
 app.use('/api/integrity', integrityRouter)
 app.use('/api/verify', verificationRouter)
 

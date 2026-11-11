@@ -21,6 +21,7 @@ const MIGRATION_FILES = [
   '010_integrity_critical_extensions.sql',
   '011_integrity_archive_chain.sql',
   '012_field_report_topic_categories.sql',
+  '013_web_auth.sql',
 ]
 
 const connectionString = process.env.DATABASE_URL

@@ -60,7 +60,8 @@ const resolveBearerUser = async (token: string): Promise<AuthUser | null> => {
     FROM sessions s
     JOIN users u ON u.id = s.user_id
     LEFT JOIN memberships m ON m.user_id = u.id AND m.status = 'active'
-    WHERE s.token = $1 AND s.expires_at > now()
+    WHERE s.token = $1 AND s.expires_at > now() AND u.status = 'active'
+    ORDER BY m.tenant_id
     LIMIT 1
   `, [token])
   const row = rows[0]

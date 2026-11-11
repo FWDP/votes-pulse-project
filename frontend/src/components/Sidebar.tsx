@@ -1,5 +1,5 @@
 import React from 'react'
-import { NavLink, Link, useNavigate } from 'react-router-dom'
+import { NavLink, Link } from 'react-router-dom'
 import { MapPin, Globe, Zap, Map, Clock, BarChart2, Database, FileText, ChevronRight, Radio, Lightbulb, LogOut, UserRound } from 'lucide-react'
 import { preloadRoute } from '../routeLoaders'
 import { useTenantWorkspace } from '../contexts/TenantWorkspaceContext'
@@ -21,8 +21,8 @@ const items: Array<{ to: string; label: string; icon: typeof MapPin; feature: Wo
 
 export default function Sidebar({ collapsed, variant = 'dashboard' }: { collapsed?: boolean, setCollapsed?: (v: boolean) => void, variant?: 'dashboard' | 'admin' }) {
   const { tenant, workspace, basePath } = useTenantWorkspace()
-  const { user, membershipForTenant, signOut } = useAuth()
-  const navigate = useNavigate()
+  const { user, membershipForTenant, signOut, signOutError } = useAuth()
+
   const membership = membershipForTenant(tenant.id)
 
   // `collapsed` is controlled by parent `DashboardLayout` (if provided).
@@ -114,6 +114,7 @@ export default function Sidebar({ collapsed, variant = 'dashboard' }: { collapse
         </div>
       )}
       <div className="mt-auto border-t border-white/15 pt-4">
+        {signOutError && <p role="alert" className="mb-3 text-xs text-red-300">{signOutError}</p>}
         {collapsed ? (
           <button
             type="button"
@@ -134,7 +135,7 @@ export default function Sidebar({ collapsed, variant = 'dashboard' }: { collapse
               </div>
             </div>
             <WorkspaceSelector />
-            <button type="button" onClick={() => { signOut(); navigate('/login') }} className="flex w-full items-center justify-center gap-2 rounded-lg border border-white/10 px-3 py-2 text-xs font-semibold text-slate-300 hover:bg-white/10 hover:text-white">
+            <button type="button" onClick={signOut} className="flex w-full items-center justify-center gap-2 rounded-lg border border-white/10 px-3 py-2 text-xs font-semibold text-slate-300 hover:bg-white/10 hover:text-white">
               <LogOut size={14} aria-hidden="true" />Sign out
             </button>
           </div>

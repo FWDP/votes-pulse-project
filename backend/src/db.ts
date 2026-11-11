@@ -2,8 +2,9 @@ import path from 'node:path'
 import { Pool } from 'pg'
 import { config as loadEnv } from 'dotenv'
 
-// If DATABASE_URL not set in the environment, try loading backend/.env
-if (!process.env.DATABASE_URL) {
+// Only an absent DATABASE_URL opts into dotenv discovery; an explicit empty
+// value disables DB mode (including in isolated HTTP tests).
+if (process.env.DATABASE_URL === undefined) {
   const envPath = path.resolve(process.cwd(), 'backend', '.env')
   // ignore missing file
   loadEnv({ path: envPath })

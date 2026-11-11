@@ -179,9 +179,24 @@ export const getPrototypeMobileSession = (token: string): MobileSession | null =
     return session
 }
 
+// Only server-owned profiles may be passed here; never use request body profiles.
+export const createDevelopmentMobileSession = (user: MobileSessionUser): MobileSession => {
+    if (dbEnabled || process.env.NODE_ENV === 'production') {
+        throw new Error('Development sessions require nonproduction mode without a database.')
+    }
+    const session: StoredSession = {
+        token: `dev-mobile-${randomUUID()}`,
+        expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
+        mode: 'connected',
+        user,
+    }
+    sessions.set(session.token, session)
+    return session
+}
+
 export const revokeMobileSession = async (token: string) => {
     sessions.delete(token)
-    if (dbEnabled && process.env.MOBILE_AUTH_PROTOTYPE_ONLY !== 'true' && token.startsWith('mobile-')) {
+    if (dbEnabled && token.startsWith('mobile-')) {
         await query('DELETE FROM sessions WHERE token = $1', [token])
     }
 }

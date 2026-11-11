@@ -3,6 +3,7 @@ import path from 'node:path'
 import { config as loadEnv } from 'dotenv'
 import { Pool } from 'pg'
 import { authTenants, authUsers, authWorkspaces, authMemberships } from '../src/config/auth.config'
+import { developmentWebUsers } from '../src/config/webAuth.config'
 
 // If DATABASE_URL not set, attempt to load backend/.env
 if (!process.env.DATABASE_URL) {
@@ -36,7 +37,18 @@ const run = async () => {
       // For seeded demo accounts, set a default password of 'password' (hashed).
       const password = process.env.SEED_PASSWORD ?? 'password'
       const hash = await bcrypt.hash(password, 10)
-      await upsert('INSERT INTO users (id, email, display_name, job_title, status, password_hash) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (id) DO UPDATE SET email = EXCLUDED.email, display_name = EXCLUDED.display_name, job_title = EXCLUDED.job_title, status = EXCLUDED.status, password_hash = COALESCE(EXCLUDED.password_hash, users.password_hash)', [u.id, u.email, u.displayName, u.jobTitle, u.status, hash])
+      const profile = developmentWebUsers.find(user => user.id === u.id)!
+      await upsert(`INSERT INTO users (id, email, display_name, job_title, status, password_hash, username,
+        license_tier, home_location, coverage_scope, coverage_value, coverage_code, province_code, region_code)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
+        ON CONFLICT (id) DO UPDATE SET email = EXCLUDED.email, display_name = EXCLUDED.display_name,
+        job_title = EXCLUDED.job_title, status = EXCLUDED.status,
+        password_hash = COALESCE(EXCLUDED.password_hash, users.password_hash), username = EXCLUDED.username,
+        license_tier = EXCLUDED.license_tier, home_location = EXCLUDED.home_location,
+        coverage_scope = EXCLUDED.coverage_scope, coverage_value = EXCLUDED.coverage_value,
+        coverage_code = EXCLUDED.coverage_code, province_code = EXCLUDED.province_code, region_code = EXCLUDED.region_code`,
+      [u.id, u.email, u.displayName, u.jobTitle, u.status, hash, profile.username, profile.licenseTier,
+        profile.homeLocation, profile.coverageScope, profile.coverageValue, profile.coverageCode, profile.provinceCode, profile.regionCode])
     }
     for (const w of authWorkspaces) {
       await upsert('INSERT INTO workspaces (id, tenant_id, slug, name, product) VALUES ($1,$2,$3,$4,$5) ON CONFLICT (id) DO UPDATE SET tenant_id = EXCLUDED.tenant_id, slug = EXCLUDED.slug, name = EXCLUDED.name, product = EXCLUDED.product', [w.id, w.tenantId, w.slug, w.name, w.product])

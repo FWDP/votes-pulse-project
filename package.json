@@ -14,7 +14,7 @@
     "db:migrate": "tsx backend/db/runMigrations.ts",
     "db:seed": "tsx backend/db/seed.ts",
     "test:elections": "node --import tsx --test backend/tests/elections.service.test.ts frontend/tests/elections.utils.test.ts",
-    "test:auth": "node --import tsx --test frontend/tests/auth.license.test.ts",
+    "test:auth": "node --import tsx --test frontend/tests/auth.license.test.ts frontend/tests/auth.login.test.tsx backend/tests/webAuth.test.ts",
     "test:maps": "node --import tsx --test backend/tests/geography.boundaries.test.ts frontend/tests/geojson.test.ts frontend/tests/ncrDistricts.test.ts",
     "test:reports": "env FIELD_REPORTS_MEMORY_ONLY=true node --import tsx --test backend/tests/fieldReports.service.test.ts",
     "test:integrity": "node --import tsx --test backend/tests/reportIntegrity.test.ts backend/tests/reportIntegrity.db.test.ts backend/tests/stellarReadiness.test.ts backend/tests/criticalIntegrityExtensions.test.ts backend/tests/criticalIntegrityExtensions.db.test.ts backend/tests/auth.middleware.test.ts",

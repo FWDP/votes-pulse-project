@@ -133,6 +133,12 @@ npm run dev
 
 The Vite client runs on `http://localhost:5173`, and the API runs on `http://localhost:8787`. Vite proxies `/api` requests to the local API.
 
+Web sign-in uses a username and password; selecting an account is no longer sufficient to authenticate. For local development without PostgreSQL, set `WEB_DEV_PASSWORD` in the API process environment before starting the app. There is no default web password. The development usernames are `superadmin`, `navotas`, `cavite`, `lucena`, `marilao`, and `quezoncity`. This fixed-account development mode is disabled in production.
+
+For PostgreSQL-backed sign-in, run `npm run db:migrate` to add unique usernames to existing accounts (initially the part of each email before `@`). Existing password hashes are preserved. Login requires an active user and membership and always validates the stored bcrypt hash, regardless of mobile prototype settings. Resolve duplicate email prefixes before applying the username migration. Use `npm run db:seed` only when intentionally provisioning demo accounts; it resets seeded account passwords using `SEED_PASSWORD` (the existing demo fallback is `password`). Do not use demo passwords in production.
+
+Sessions are restored from a server-validated token in tab-scoped session storage. Passwords and account privileges are not stored in browser storage. Signing out revokes the server session. The former browser-only account creation and password-free user-switching controls have been removed; additional accounts must be provisioned on the server.
+
 To use an API hosted elsewhere, create `.env` in the repository root and set:
 
 ```dotenv

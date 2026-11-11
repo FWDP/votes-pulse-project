@@ -7,6 +7,7 @@ import { Routes, Route, Navigate } from 'react-router-dom'
 import DashboardLayout from './layouts/DashboardLayout'
 import AdminLayout from './layouts/AdminLayout'
 import LoginPage from './pages/LoginPage'
+import { useAuth } from './contexts/AuthContext'
 import {
   loadDataScopePage,
   loadFieldReportsPage,
@@ -53,6 +54,14 @@ function LazyRoute({ children }: { children: ReactNode }) {
   )
 }
 
+function RequireAuth({ children, admin = false }: { children: ReactNode; admin?: boolean }) {
+  const { user, authLoading } = useAuth()
+  if (authLoading) return <RouteLoader />
+  if (!user) return <Navigate to="/login" replace />
+  if (admin && !user.isSuperadmin) return <Navigate to="/votes/overview" replace />
+  return children
+}
+
 export default function App() {
   return (
     <Routes>
@@ -60,13 +69,13 @@ export default function App() {
       <Route path="login" element={<LoginPage />} />
       <Route path="login/votes" element={<Navigate to="/login" replace />} />
       <Route path="verify/:receipt" element={<LazyRoute><VerifyIntegrityPage /></LazyRoute>} />
-      <Route path="votes/admin" element={<AdminLayout />}>
+      <Route path="votes/admin" element={<RequireAuth admin><AdminLayout /></RequireAuth>}>
         <Route path="roles" element={<LazyRoute><RolesPage /></LazyRoute>} />
         <Route path="sessions" element={<LazyRoute><SessionsPage /></LazyRoute>} />
         <Route path="exports" element={<LazyRoute><ExportsPage /></LazyRoute>} />
         <Route path="superadmins" element={<LazyRoute><SuperadminsPage /></LazyRoute>} />
       </Route>
-      <Route path="votes" element={<DashboardLayout />}>
+      <Route path="votes" element={<RequireAuth><DashboardLayout /></RequireAuth>}>
         <Route index element={<Navigate to="overview" replace />} />
         <Route path="overview" element={<LazyRoute><OverviewPage /></LazyRoute>} />
         <Route path="sentiment" element={<LazyRoute><SentimentPage /></LazyRoute>} />
