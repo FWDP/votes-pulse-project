@@ -15,6 +15,10 @@ export default function PageShell({
   const { user } = useAuth()
 
   const coverageLocked = hasCoverageLock(user)
+  const dataAsOf = new Date().toLocaleDateString('en-US', {
+    month: 'long',
+    year: 'numeric',
+  })
 
   return (
     <div className="space-y-6">
@@ -31,7 +35,7 @@ export default function PageShell({
         <div className="flex items-center gap-3">
           {dataMode === 'placeholder' ? (
             <>
-              <div className="text-xs text-slate-500">Data as of March 2026</div>
+              <div className="text-xs text-slate-500">Data as of {dataAsOf}</div>
               <span className="bg-amber-50 text-amber-800 px-3 py-1 rounded-full text-xs">Simulation — Placeholder Data</span>
             </>
           ) : (
