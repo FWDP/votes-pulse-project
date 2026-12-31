@@ -3,6 +3,9 @@ import {
     type Request,
     type Response,
 } from 'express'
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
+import type { PSGCDataset } from '../types/elections'
 
 const router = Router()
 
@@ -290,7 +293,7 @@ const setGeographyCacheHeader = (
     )
 }
 
-const getPSGCData = async (
+const getUpstreamPSGCData = async (
     level:
         | 'all'
         | 'regions'
@@ -404,6 +407,76 @@ const getPSGCData = async (
     pendingPSARequests.set(cacheKey, request)
 
     return request
+}
+
+// The selectors must remain usable when PSA is offline or credentials expire.
+// Use the same bundled reference as election coverage, including parent links
+// for independently administered cities rather than inferring their province.
+let localPSGCRecords: PSGCRecord[] | undefined
+let psaRetryAfter = 0
+
+const getLocalPSGCData = (
+    level: 'all' | 'regions' | 'provinces' | 'municipalities',
+    filters: Record<string, string>,
+): PSAResponse => {
+    if (!localPSGCRecords) {
+        const dataset = JSON.parse(readFileSync(path.resolve(
+            process.cwd(), 'backend/src/data/reference/psgc-localities-2025.json',
+        ), 'utf8')) as PSGCDataset & { metadata: { datasetDate: string } }
+        const byCode = new Map(dataset.data.map(unit => [unit.code, unit]))
+        localPSGCRecords = dataset.data.map(unit => {
+            const parent = byCode.get(unit.parentCode)
+            const province = unit.type === 'province' ? unit
+                : parent?.type === 'province' ? parent : undefined
+            return {
+                code: unit.code,
+                area_name: unit.name,
+                geographic_level: unit.type === 'region' ? 'Reg'
+                    : unit.type === 'province' ? 'Prov'
+                    : unit.type === 'municipality' ? 'Mun' : 'City',
+                reg: Number(unit.code.slice(0, 2)),
+                prv: province ? Number(province.code.slice(2, 5)) : 0,
+                mun: Number(unit.code.slice(5, 7)),
+                bgy: 0,
+                correspondence_code: '',
+                old_name: '', city_class: '', income_classification: '',
+                urban_rural: '', island_region: '', status: '',
+                version: dataset.metadata.datasetDate,
+            }
+        })
+    }
+
+    const records = localPSGCRecords.filter(record =>
+        (!filters.reg || record.reg === Number(filters.reg)) &&
+        (!filters.prv || record.prv === Number(filters.prv)) &&
+        (level === 'all' ||
+            (level === 'regions' && record.geographic_level === 'Reg') ||
+            (level === 'provinces' && isProvince(record)) ||
+            (level === 'municipalities' && isMunicipalityOrCity(record))),
+    )
+    const pageSize = Number(filters.page_size || 100)
+    const offset = (Number(filters.page || 1) - 1) * pageSize
+    return {
+        count: records.length,
+        next: offset + pageSize < records.length ? 'local-next-page' : null,
+        psgc_data: records.slice(offset, offset + pageSize),
+    }
+}
+
+const getPSGCData = async (
+    level: 'all' | 'regions' | 'provinces' | 'municipalities',
+    filters: Record<string, string> = {},
+): Promise<PSAResponse> => {
+    if (Date.now() >= psaRetryAfter) {
+        try {
+            return await getUpstreamPSGCData(level, filters)
+        } catch (error) {
+            if (!(error instanceof PSARequestError)) throw error
+            console.warn('PSA unavailable; using bundled PSGC reference:', error.message)
+            psaRetryAfter = Date.now() + 60_000
+        }
+    }
+    return getLocalPSGCData(level, filters)
 }
 
 const getAllPSGCRecords = async (
