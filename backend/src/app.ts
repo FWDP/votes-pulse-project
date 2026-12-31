@@ -9,11 +9,7 @@ import reportsRouter from './routes/reports'
 import electionsRouter from './routes/elections'
 import mobileRouter from './routes/mobile'
 import authRouter from './routes/auth'
-import integrityRouter from './routes/integrity'
-import verificationRouter from './routes/verification'
 import { dbEnabled } from './db'
-import { stellarIntegrityConfig, stellarIntegrityConfigurationErrors } from './integrity/config'
-import { integrityWorkerStatus } from './integrity/integrityWorker'
 
 const app = express()
 const distPath = path.resolve(process.cwd(), 'dist')
@@ -46,23 +42,10 @@ app.get('/api/health', (_request, response) => {
 })
 
 app.get('/api/readiness', (_request, response) => {
-    const configurationErrors = stellarIntegrityConfig.enabled
-        ? stellarIntegrityConfigurationErrors()
-        : []
-    const ready = dbEnabled && configurationErrors.length === 0 &&
-        (!stellarIntegrityConfig.enabled || integrityWorkerStatus.started)
+    const ready = dbEnabled
     return response.status(ready ? 200 : 503).json({
         ready,
         database: dbEnabled ? 'configured' : 'unconfigured',
-        stellar: {
-            enabled: stellarIntegrityConfig.enabled,
-            network: stellarIntegrityConfig.network,
-            configured: configurationErrors.length === 0,
-            workerStarted: integrityWorkerStatus.started,
-            validatedAt: integrityWorkerStatus.validatedAt,
-            error: integrityWorkerStatus.error,
-            configurationErrors,
-        },
     })
 })
 
@@ -77,8 +60,6 @@ app.use('/api/reports', reportsRouter)
 app.use('/api/elections', electionsRouter)
 app.use('/api/mobile', mobileRouter)
 app.use('/api/auth', authRouter)
-app.use('/api/integrity', integrityRouter)
-app.use('/api/verify', verificationRouter)
 
 app.use(express.static(distPath))
 

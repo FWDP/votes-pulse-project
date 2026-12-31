@@ -14,21 +14,13 @@ import {
 import { getCoverageLabel, useAuth } from '../contexts/AuthContext'
 import {
   createFieldReport as createFieldReportRecord,
-  extendFieldReportIntegrityTtl,
-  getFieldReportIntegrityAudit,
-  getFieldReportIntegrityHealth,
-  getFieldReportIntegrity,
   listFieldReports as listFieldReportRecords,
   listFieldReportTopics,
-  retryFieldReportIntegrity,
   reviseFieldReportEvidence,
   updateFieldReport as updateFieldReportRecord,
 } from '../services/fieldReportsApi'
 import type {
   FieldReport as SharedFieldReport,
-  FieldReportIntegrity,
-  FieldReportIntegrityAuditEntry,
-  FieldReportIntegrityHealth,
   FieldReportStatus,
 } from '../../../shared/fieldReports'
 
@@ -66,7 +58,6 @@ interface FieldReport {
   evidenceCount: number
   assignedTo: string
   attachments: AttachmentRecord[]
-  integrity?: FieldReportIntegrity
 }
 
 const periodDays: Record<string, number> = { '7d': 7, '30d': 30, '90d': 90, '1y': 365 }
@@ -117,7 +108,6 @@ const toDashboardReport = (report: SharedFieldReport): FieldReport => ({
     path: attachment.remoteUrl,
     sha256: attachment.sha256,
   })),
-  integrity: report.integrity,
 })
 
 export default function FieldReportsPage() {
@@ -147,8 +137,6 @@ export default function FieldReportsPage() {
   const [uploadedAttachments, setUploadedAttachments] = useState<AttachmentRecord[]>([])
   const [uploadingAttachments, setUploadingAttachments] = useState(false)
   const [summaryText, setSummaryText] = useState('')
-  const [integrityHealth, setIntegrityHealth] = useState<FieldReportIntegrityHealth | null>(null)
-  const [integrityAudit, setIntegrityAudit] = useState<FieldReportIntegrityAuditEntry[]>([])
   const [evidenceRevision, setEvidenceRevision] = useState<{
     title: string
     observation: string
@@ -200,34 +188,6 @@ export default function FieldReportsPage() {
       window.removeEventListener('focus', refreshOnFocus)
     }
   }, [apiToken, fieldReportsConnecting, fieldReportsConnectionError, user?.email])
-
-  useEffect(() => {
-    if (!apiToken || !user?.isSuperadmin) {
-      setIntegrityHealth(null)
-      setIntegrityAudit([])
-      return
-    }
-    const controller = new AbortController()
-    const loadOperations = async () => {
-      const [health, audit] = await Promise.all([
-        getFieldReportIntegrityHealth(apiToken, controller.signal),
-        getFieldReportIntegrityAudit(apiToken, controller.signal),
-      ])
-      if (!controller.signal.aborted) {
-        setIntegrityHealth(health.data)
-        setIntegrityAudit(audit.data)
-      }
-    }
-    void loadOperations().catch(error => {
-      if (error instanceof Error && error.name === 'AbortError') return
-      console.warn('Unable to load Stellar integrity operations:', error)
-    })
-    const interval = window.setInterval(() => void loadOperations(), 30_000)
-    return () => {
-      controller.abort()
-      window.clearInterval(interval)
-    }
-  }, [apiToken, user?.isSuperadmin])
 
   const topics = useMemo(() => Array.from(new Set([
     ...seededTopics,
@@ -473,11 +433,10 @@ export default function FieldReportsPage() {
         severity: evidenceRevision.severity.toLowerCase() as SharedFieldReport['severity'],
         evidenceType: evidenceRevision.evidenceType.toLowerCase() as SharedFieldReport['evidenceType'],
       }, apiToken)
-      const integrityResponse = await getFieldReportIntegrity(id, apiToken)
-      const savedReport = toDashboardReport({ ...response.data, integrity: integrityResponse.data })
+      const savedReport = toDashboardReport(response.data)
       setReports(current => current.map(report => report.id === id ? savedReport : report))
       setEvidenceRevision(null)
-      setNotice(`${id} evidence revision ${savedReport.integrity?.revision ?? ''} was queued for Stellar verification.`)
+      setNotice(`${id} evidence revision was saved.`)
     } catch (error) {
       const reason = error instanceof Error ? error.message : 'Unable to save evidence revision.'
       setNotice(`${id} evidence was not revised: ${reason}`)
@@ -544,40 +503,6 @@ export default function FieldReportsPage() {
   )
 
   useEffect(() => setEvidenceRevision(null), [selectedReportId])
-
-  useEffect(() => {
-    if (!selectedReportId || !apiToken) return
-    void getFieldReportIntegrity(selectedReportId, apiToken)
-      .then(response => {
-        setReports(current => current.map(report =>
-          report.id === selectedReportId ? { ...report, integrity: response.data } : report,
-        ))
-      })
-      .catch(error => console.warn('Unable to load integrity history:', error))
-  }, [apiToken, selectedReportId])
-
-  const retryIntegrity = async (id: string) => {
-    if (!apiToken) return
-    try {
-      await retryFieldReportIntegrity(id, apiToken)
-      setReports(current => current.map(report => report.id === id && report.integrity
-        ? { ...report, integrity: { ...report.integrity, status: 'pending', lastError: undefined } }
-        : report))
-      setNotice(`${id} was requeued for Stellar anchoring.`)
-    } catch (error) {
-      setNotice(error instanceof Error ? error.message : 'Unable to retry Stellar anchoring.')
-    }
-  }
-
-  const extendIntegrityTtl = async (id: string) => {
-    if (!apiToken) return
-    try {
-      await extendFieldReportIntegrityTtl(id, apiToken)
-      setNotice(`${id} integrity TTL was extended on Stellar.`)
-    } catch (error) {
-      setNotice(error instanceof Error ? error.message : 'Unable to extend Stellar TTL.')
-    }
-  }
 
   const aiReportContext = useMemo(() => {
     const topicCounts = new Map<string, number>()
@@ -719,33 +644,6 @@ export default function FieldReportsPage() {
           </div>
         )}
 
-        {user?.isSuperadmin && integrityHealth && (
-          <section className={`rounded-xl border p-4 shadow-sm ${integrityHealth.healthy ? 'border-green-200 bg-green-50' : 'border-amber-200 bg-amber-50'}`}>
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-violet-700">Stellar operations</p>
-                <p className="mt-1 text-sm font-semibold text-slate-800">
-                  {integrityHealth.healthy ? 'Integrity pipeline healthy' : 'Integrity pipeline needs attention'}
-                </p>
-              </div>
-              <div className="flex flex-wrap gap-2 text-xs font-semibold text-slate-700">
-                <span className="rounded-full bg-white px-2.5 py-1">Pending {integrityHealth.pending}</span>
-                <span className="rounded-full bg-white px-2.5 py-1">Failed {integrityHealth.failed}</span>
-                <span className="rounded-full bg-white px-2.5 py-1">TTL due {integrityHealth.ttlDue}</span>
-                <span className="rounded-full bg-white px-2.5 py-1">Incidents {integrityHealth.openIncidents ?? 0}</span>
-                <span className="rounded-full bg-white px-2.5 py-1">Reconcile failures {integrityHealth.reconciliationFailures ?? 0}</span>
-                <span className="rounded-full bg-white px-2.5 py-1">Alert failures {integrityHealth.alertDeliveryFailures ?? 0}</span>
-                <span className="rounded-full bg-white px-2.5 py-1 capitalize">Signer {integrityHealth.signerMode}</span>
-              </div>
-            </div>
-            {integrityHealth.alerts.length > 0 && (
-              <ul className="mt-3 list-disc space-y-1 pl-5 text-xs text-amber-900">
-                {integrityHealth.alerts.map(alert => <li key={alert}>{alert}</li>)}
-              </ul>
-            )}
-          </section>
-        )}
-
         {summaryText && (
           <section className="rounded-xl border border-sky-200 bg-sky-50 p-4 shadow-sm">
             <div className="flex items-start justify-between gap-3">
@@ -781,7 +679,6 @@ export default function FieldReportsPage() {
               <span>{new Date(`${selectedReport.submittedAt}T12:00:00`).toLocaleDateString('en-PH', { dateStyle: 'medium' })}</span>
               <span aria-hidden="true">·</span>
               <span>{selectedReport.location}</span>
-              <IntegrityBadge integrity={selectedReport.integrity} />
             </div>
 
             <div className="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
@@ -829,7 +726,7 @@ export default function FieldReportsPage() {
                   <textarea value={evidenceRevision.observation} onChange={event => setEvidenceRevision(current => current ? { ...current, observation: event.target.value } : current)} aria-label="Revised observation" rows={4} className="rounded-lg border border-slate-200 px-3 py-2 text-sm md:col-span-2" />
                   <div className="flex justify-end gap-2 md:col-span-2">
                     <button type="button" onClick={() => setEvidenceRevision(null)} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700">Cancel</button>
-                    <button type="button" onClick={() => void saveEvidenceRevision(selectedReport.id)} className="rounded-lg bg-violet-700 px-3 py-2 text-xs font-semibold text-white">Save & anchor revision</button>
+                    <button type="button" onClick={() => void saveEvidenceRevision(selectedReport.id)} className="rounded-lg bg-violet-700 px-3 py-2 text-xs font-semibold text-white">Save revision</button>
                   </div>
                 </div>
               ) : (
@@ -845,44 +742,6 @@ export default function FieldReportsPage() {
                 <span className="rounded-full bg-blue-50 px-2.5 py-1 font-semibold text-blue-700">{selectedReport.attachments.length} attachment{selectedReport.attachments.length > 1 ? 's' : ''}</span>
               )}
             </div>
-
-            {selectedReport.integrity?.history?.length ? (
-              <div className="mt-4 rounded-lg border border-violet-200 bg-violet-50 p-4">
-                <div className="flex items-center justify-between gap-3">
-                  <div className="text-[11px] font-bold uppercase tracking-[0.12em] text-violet-700">Stellar integrity chain</div>
-                  <span className={`text-xs font-bold ${selectedReport.integrity.chainValid === true ? 'text-green-700' : selectedReport.integrity.chainValid === false ? 'text-red-700' : 'text-amber-700'}`}>
-                    {selectedReport.integrity.chainValid === true ? 'Chain valid' : selectedReport.integrity.chainValid === false ? 'Chain mismatch' : 'Confirmation pending'}
-                  </span>
-                </div>
-                <ol className="mt-3 space-y-2">
-                  {selectedReport.integrity.history.map(revision => (
-                    <li key={revision.revision} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white px-3 py-2 text-xs">
-                      <span className="font-semibold text-slate-700">Revision {revision.revision} · {revision.anchorType === 'review-attestation' ? 'Review attestation' : 'Report evidence'}</span>
-                      <span className="font-mono text-slate-500">{revision.contentHash?.slice(0, 12)}…</span>
-                      <span className="capitalize text-slate-500">{revision.status}</span>
-                    </li>
-                  ))}
-                </ol>
-                {selectedReport.integrity.status === 'confirmed' && selectedReport.integrity.reportKey && (
-                  <a
-                    href={`/verify/${selectedReport.integrity.reportKey}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="mt-3 inline-flex rounded-lg border border-violet-300 bg-white px-3 py-2 text-xs font-semibold text-violet-800"
-                  >Open privacy-safe verification receipt</a>
-                )}
-                {user?.isSuperadmin && (
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    {selectedReport.integrity.status === 'failed' && (
-                      <button type="button" onClick={() => void retryIntegrity(selectedReport.id)} className="rounded-lg bg-violet-700 px-3 py-2 text-xs font-semibold text-white">Retry anchor</button>
-                    )}
-                    {selectedReport.integrity.status === 'confirmed' && (
-                      <button type="button" onClick={() => void extendIntegrityTtl(selectedReport.id)} className="rounded-lg border border-violet-300 bg-white px-3 py-2 text-xs font-semibold text-violet-800">Extend TTL</button>
-                    )}
-                  </div>
-                )}
-              </div>
-            ) : null}
 
             {selectedReport.attachments.length > 0 && (
               <div className="mt-4 rounded-lg border border-slate-200 bg-slate-50 p-4">
@@ -928,34 +787,6 @@ export default function FieldReportsPage() {
               >
                 {assignees.map(item => <option key={item}>{item}</option>)}
               </select>
-            </div>
-          </section>
-        )}
-
-        {user?.isSuperadmin && (
-          <section className="rounded-xl border border-violet-200 bg-white shadow-sm">
-            <div className="border-b border-violet-100 p-4 sm:p-5">
-              <h2 className="font-bold text-slate-800">Stellar-verified field report audit trail</h2>
-              <p className="mt-1 text-xs text-slate-500">Confirmed submissions, evidence revisions, and review attestations across this workspace.</p>
-            </div>
-            <div className="max-h-96 overflow-auto">
-              {integrityAudit.length ? (
-                <table className="w-full min-w-[780px] text-left text-xs">
-                  <thead className="sticky top-0 bg-violet-50 text-violet-800"><tr><th className="px-4 py-3">Report</th><th className="px-4 py-3">Revision</th><th className="px-4 py-3">Type</th><th className="px-4 py-3">Ledger</th><th className="px-4 py-3">Confirmed</th><th className="px-4 py-3">Transaction</th></tr></thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {integrityAudit.map(entry => (
-                      <tr key={`${entry.transactionHash}-${entry.revision}`}>
-                        <td className="px-4 py-3"><button type="button" onClick={() => setSelectedReportId(entry.reportId)} className="font-semibold text-slate-800 hover:text-violet-700">{entry.reportTitle}</button><div className="mt-1 font-mono text-[10px] text-slate-400">{entry.reportId}</div></td>
-                        <td className="px-4 py-3 font-semibold">{entry.revision}</td>
-                        <td className="px-4 py-3">{entry.anchorType === 'review-attestation' ? 'Review' : 'Evidence'}</td>
-                        <td className="px-4 py-3 font-mono">{entry.ledgerSequence}</td>
-                        <td className="px-4 py-3">{new Date(entry.confirmedAt).toLocaleString('en-PH')}</td>
-                        <td className="px-4 py-3"><a href={`https://stellar.expert/explorer/${integrityHealth?.network === 'public' ? 'public' : 'testnet'}/tx/${entry.transactionHash}`} target="_blank" rel="noreferrer" className="font-mono text-violet-700 hover:underline">{entry.transactionHash.slice(0, 12)}…</a></td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              ) : <p className="p-5 text-sm text-slate-500">No confirmed Stellar anchors yet.</p>}
             </div>
           </section>
         )}
@@ -1006,7 +837,6 @@ export default function FieldReportsPage() {
                       <span className="rounded-full bg-slate-100 px-2.5 py-1 font-medium text-slate-600">{report.evidenceCount} evidence</span>
                       <span className="rounded-full bg-slate-100 px-2.5 py-1 font-medium text-slate-600">Assigned: {report.assignedTo}</span>
                       <span className="text-slate-400">Submitted by {report.submittedBy}</span>
-                      <IntegrityBadge integrity={report.integrity} />
                     </div>
                   </div>
                   <div className="flex shrink-0 flex-wrap items-center gap-2">
@@ -1035,32 +865,6 @@ function ReportMetric({ label, value, tone = 'text-slate-800' }: { label: string
 function StatusBadge({ status }: { status: ReportStatus }) {
   const classes = status === 'Reviewed' ? 'bg-green-100 text-green-700' : status === 'Follow-up' ? 'bg-amber-100 text-amber-800' : 'bg-red-100 text-red-700'
   return <span className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${classes}`}>{status}</span>
-}
-
-function IntegrityBadge({ integrity }: { integrity?: FieldReportIntegrity }) {
-  if (!integrity) return null
-  const confirmed = integrity.status === 'confirmed'
-  const failed = integrity.status === 'failed'
-  const label = confirmed ? 'Verified on Stellar' : failed ? 'Stellar anchor failed' : 'Stellar anchor pending'
-  const classes = confirmed
-    ? 'bg-violet-100 text-violet-800'
-    : failed
-      ? 'bg-red-100 text-red-700'
-      : 'bg-blue-100 text-blue-700'
-  const badge = <span className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${classes}`}>{label}</span>
-  if (!confirmed || !integrity.transactionHash) return badge
-  const network = integrity.network === 'public' ? 'public' : 'testnet'
-  return (
-    <a
-      href={`https://stellar.expert/explorer/${network}/tx/${integrity.transactionHash}`}
-      target="_blank"
-      rel="noreferrer"
-      onClick={event => event.stopPropagation()}
-      title={`Ledger ${integrity.ledgerSequence ?? 'confirmed'}`}
-    >
-      {badge}
-    </a>
-  )
 }
 
 function SeverityBadge({ severity }: { severity: ReportSeverity }) {

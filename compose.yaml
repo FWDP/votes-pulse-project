@@ -31,13 +31,8 @@ services:
       PORT: 8787
       # Local prototype only. Production deployments must omit this override.
       MOBILE_AUTH_PROTOTYPE_ONLY: 'true'
-      STELLAR_INTEGRITY_SIGNER_SECRET_FILE: /run/secrets/votes-integrity.secret
       CORS_ORIGIN: 'https://votes-pulse.fwdp.org,https://votes-pulse-rel8ph.fwdp.org,http://votes.local,http://localhost:5173,http://127.0.0.1:5173'
     volumes:
-      - type: bind
-        source: ./votes-integrity.secret
-        target: /run/secrets/votes-integrity.secret
-        read_only: true
       - type: bind
         source: ./backend/uploads
         target: /app/backend/uploads

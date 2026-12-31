@@ -3,9 +3,6 @@ import type {
     FieldReportDetailResponse,
     FieldReportEvidenceRevisionInput,
     FieldReportListResponse,
-    FieldReportIntegrity,
-    FieldReportIntegrityAuditEntry,
-    FieldReportIntegrityHealth,
     FieldReportRecipientListResponse,
     FieldReportTopicListResponse,
     FieldReportStatus,
@@ -81,32 +78,3 @@ export const reviseFieldReportEvidence = (
     headers: withToken(token),
     body: JSON.stringify(update),
 })
-
-export const getFieldReportIntegrity = (id: string, token: string) =>
-    requestJson<{ data: FieldReportIntegrity }>(`/api/reports/${encodeURIComponent(id)}/integrity`, {
-        headers: withToken(token),
-    })
-
-export const retryFieldReportIntegrity = (id: string, token: string) =>
-    requestJson<{ accepted: boolean }>(`/api/reports/${encodeURIComponent(id)}/integrity/retry`, {
-        method: 'POST',
-        headers: withToken(token),
-    })
-
-export const extendFieldReportIntegrityTtl = (id: string, token: string) =>
-    requestJson<{ data: { transactionHash: string; ledgerSequence: number; extendedAt?: string } }>(
-        `/api/reports/${encodeURIComponent(id)}/integrity/extend-ttl`,
-        { method: 'POST', headers: withToken(token) },
-    )
-
-export const getFieldReportIntegrityHealth = (token: string, signal?: AbortSignal) =>
-    requestJson<{ data: FieldReportIntegrityHealth }>('/api/reports/integrity/health', {
-        headers: withToken(token),
-        signal,
-    })
-
-export const getFieldReportIntegrityAudit = (token: string, signal?: AbortSignal) =>
-    requestJson<{ data: FieldReportIntegrityAuditEntry[]; count: number }>('/api/reports/integrity/audit', {
-        headers: withToken(token),
-        signal,
-    })

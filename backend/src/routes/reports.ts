@@ -16,14 +16,6 @@ import {
   updateFieldReport,
 } from '../services/fieldReports.service'
 import {
-  getIntegrityQueueHealth,
-  getReportIntegrity,
-  listConfirmedIntegrityAudit,
-  markReportIntegrityTtlExtended,
-  retryReportIntegrity,
-} from '../integrity/integrityRepository'
-import { extendReportAnchorTtl } from '../integrity/stellarClient'
-import {
   validateFieldReportPayload,
   type FieldReport,
   type FieldReportEvidenceRevisionInput,
@@ -257,83 +249,6 @@ router.get('/files/:filename', (req: AuthRequest, res) => {
   return res.download(filePath)
 })
 
-router.get('/integrity/health', async (request: AuthRequest, response) => {
-  if (!getViewer(request).isSuperadmin) {
-    return response.status(403).json({ error: 'Only a superadmin can view integrity worker health.' })
-  }
-  try {
-    return response.json({ data: await getIntegrityQueueHealth(getScope(request)) })
-  } catch (error) {
-    console.error('Unable to load report integrity health:', error)
-    return response.status(500).json({ error: 'Unable to load report integrity health.' })
-  }
-})
-
-router.get('/integrity/audit', async (request: AuthRequest, response) => {
-  if (!getViewer(request).isSuperadmin) {
-    return response.status(403).json({ error: 'Only a superadmin can view the Stellar audit trail.' })
-  }
-  const requestedLimit = Number(request.query.limit)
-  const limit = Number.isFinite(requestedLimit) ? requestedLimit : 200
-  try {
-    const data = await listConfirmedIntegrityAudit(getScope(request), limit)
-    return response.json({ data, count: data.length })
-  } catch (error) {
-    console.error('Unable to load the Stellar integrity audit trail:', error)
-    return response.status(500).json({ error: 'Unable to load the Stellar integrity audit trail.' })
-  }
-})
-
-router.get('/:id/integrity', async (request: AuthRequest, response) => {
-  const reportId = Array.isArray(request.params.id) ? request.params.id[0] ?? '' : request.params.id
-  try {
-    const report = await getFieldReport(getScope(request), reportId, getViewer(request))
-    if (!report) return response.status(404).json({ error: 'Field report not found.' })
-    const data = await getReportIntegrity(getScope(request), report)
-    if (!data) return response.status(404).json({ error: 'No integrity anchor exists for this report.' })
-    return response.json({ data })
-  } catch (error) {
-    console.error('Unable to verify field report integrity:', error)
-    return response.status(500).json({ error: 'Unable to verify field report integrity.' })
-  }
-})
-
-router.post('/:id/integrity/retry', async (request: AuthRequest, response) => {
-  if (!getViewer(request).isSuperadmin) {
-    return response.status(403).json({ error: 'Only a superadmin can retry integrity anchoring.' })
-  }
-  const reportId = Array.isArray(request.params.id) ? request.params.id[0] ?? '' : request.params.id
-  try {
-    const retried = await retryReportIntegrity(getScope(request), reportId)
-    if (!retried) return response.status(409).json({ error: 'The integrity anchor is not in a failed state.' })
-    return response.status(202).json({ accepted: true })
-  } catch (error) {
-    console.error('Unable to retry field report integrity:', error)
-    return response.status(500).json({ error: 'Unable to retry field report integrity.' })
-  }
-})
-
-router.post('/:id/integrity/extend-ttl', async (request: AuthRequest, response) => {
-  if (!getViewer(request).isSuperadmin) {
-    return response.status(403).json({ error: 'Only a superadmin can extend integrity TTL.' })
-  }
-  const reportId = Array.isArray(request.params.id) ? request.params.id[0] ?? '' : request.params.id
-  try {
-    const report = await getFieldReport(getScope(request), reportId, getViewer(request))
-    if (!report) return response.status(404).json({ error: 'Field report not found.' })
-    const integrity = await getReportIntegrity(getScope(request), report)
-    if (!integrity?.reportKey || integrity.status !== 'confirmed') {
-      return response.status(409).json({ error: 'A confirmed integrity anchor is required.' })
-    }
-    const confirmation = await extendReportAnchorTtl(integrity.reportKey, integrity.revision)
-    const extendedAt = await markReportIntegrityTtlExtended(getScope(request), reportId, integrity.revision)
-    return response.json({ data: { ...confirmation, extendedAt } })
-  } catch (error) {
-    console.error('Unable to extend field report integrity TTL:', error)
-    return response.status(500).json({ error: 'Unable to extend field report integrity TTL.' })
-  }
-})
-
 router.get('/:id', async (request: AuthRequest, response) => {
   const reportId = Array.isArray(request.params.id) ? request.params.id[0] ?? '' : request.params.id
   try {
@@ -389,13 +304,13 @@ router.put('/:id/evidence', async (request: AuthRequest, response) => {
         return { ...attachment, sha256: await hashFile(filePath) }
       }))
     }
-    const candidate: FieldReport = { ...current, ...update, integrity: undefined }
+    const candidate: FieldReport = { ...current, ...update }
     const errors = validateFieldReportPayload(candidate)
     if (errors.length) return response.status(400).json({ error: 'Invalid evidence revision.', details: errors })
 
     const result = await reviseFieldReportEvidence(getScope(request), reportId, update, viewer)
     if (!result.report) return response.status(404).json({ error: 'Field report not found.' })
-    if (result.unchanged) return response.status(409).json({ error: 'The evidence revision does not change the integrity digest.' })
+    if (result.unchanged) return response.status(409).json({ error: 'The evidence revision does not change the report content.' })
     return response.json({ data: result.report })
   } catch (error) {
     console.error('Unable to revise field report evidence:', error)

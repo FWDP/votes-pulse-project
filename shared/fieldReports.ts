@@ -63,79 +63,6 @@ export interface FieldReportAttachment {
     uploadStatus: 'local' | 'queued' | 'uploading' | 'uploaded' | 'failed'
 }
 
-export type FieldReportIntegrityStatus =
-    | 'not-configured'
-    | 'pending'
-    | 'submitting'
-    | 'confirmed'
-    | 'failed'
-
-export type FieldReportIntegrityAnchorType = 'report' | 'review-attestation'
-
-export interface FieldReportIntegrityRevision {
-    status: FieldReportIntegrityStatus
-    revision: number
-    anchorType: FieldReportIntegrityAnchorType
-    contentHash?: string
-    previousHash?: string
-    transactionHash?: string
-    ledgerSequence?: number
-    confirmedAt?: string
-}
-
-export interface FieldReportIntegrity {
-    status: FieldReportIntegrityStatus
-    revision: number
-    anchorType?: FieldReportIntegrityAnchorType
-    network?: string
-    contractId?: string
-    reportKey?: string
-    contentHash?: string
-    previousHash?: string
-    transactionHash?: string
-    ledgerSequence?: number
-    attempts?: number
-    lastError?: string
-    confirmedAt?: string
-    matchesCurrentReport?: boolean
-    chainValid?: boolean
-    history?: FieldReportIntegrityRevision[]
-}
-
-export interface FieldReportIntegrityHealth {
-    configured: boolean
-    enabled: boolean
-    healthy: boolean
-    network: string
-    contractId?: string
-    signerMode: 'local' | 'remote' | 'unconfigured'
-    pending: number
-    stalePending: number
-    failed: number
-    ttlDue: number
-    artifactPending?: number
-    reconciliationFailures?: number
-    openIncidents?: number
-    eventLastIngestedAt?: string
-    alertDeliveryFailures?: number
-    oldestPendingAt?: string
-    alerts: string[]
-    configurationErrors?: string[]
-}
-
-export interface FieldReportIntegrityAuditEntry {
-    reportId: string
-    reportTitle: string
-    revision: number
-    anchorType: FieldReportIntegrityAnchorType
-    contentHash: string
-    previousHash?: string
-    transactionHash: string
-    ledgerSequence: number
-    confirmedAt: string
-    actorId?: string
-}
-
 export interface FieldReportReporter {
     id: string
     displayName: string
@@ -175,7 +102,6 @@ export interface FieldReport {
     updatedAt: string
     submittedAt?: string
     sync: FieldReportSyncState
-    integrity?: FieldReportIntegrity
 }
 
 export interface CreateFieldReportInput {

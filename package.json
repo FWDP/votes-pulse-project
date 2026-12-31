@@ -14,17 +14,10 @@
     "db:migrate": "tsx backend/db/runMigrations.ts",
     "db:seed": "tsx backend/db/seed.ts",
     "test:elections": "node --import tsx --test backend/tests/elections.service.test.ts frontend/tests/elections.utils.test.ts",
-    "test:auth": "node --import tsx --test frontend/tests/auth.license.test.ts frontend/tests/auth.login.test.tsx backend/tests/webAuth.test.ts",
+    "test:auth": "node --import tsx --test frontend/tests/auth.license.test.ts frontend/tests/auth.login.test.tsx backend/tests/webAuth.test.ts backend/tests/auth.middleware.test.ts",
     "test:maps": "node --import tsx --test backend/tests/geography.boundaries.test.ts frontend/tests/geojson.test.ts frontend/tests/ncrDistricts.test.ts",
     "test:reports": "env FIELD_REPORTS_MEMORY_ONLY=true node --import tsx --test backend/tests/fieldReports.service.test.ts",
-    "test:integrity": "node --import tsx --test backend/tests/reportIntegrity.test.ts backend/tests/reportIntegrity.db.test.ts backend/tests/stellarReadiness.test.ts backend/tests/criticalIntegrityExtensions.test.ts backend/tests/criticalIntegrityExtensions.db.test.ts backend/tests/auth.middleware.test.ts",
-    "integrity:mainnet-check": "node --import tsx backend/scripts/checkStellarMainnetReadiness.ts",
-    "integrity:estimate-cost": "node --import tsx backend/scripts/measureStellarIntegrity.ts",
-    "integrity:release-gate": "node --import tsx backend/scripts/checkIntegrityReleaseGate.ts",
-    "integrity:anchor-source": "node --import tsx backend/scripts/anchorDataProvenance.ts",
-    "contract:build": "stellar contract build --manifest-path contracts/Cargo.toml",
-    "contract:test": "cargo test --manifest-path contracts/Cargo.toml",
-    "test:release": "npm run test:reports && npm run test:integrity && npm run type-check && npm run mobile:type-check && npm run contract:test && npm run build",
+    "test:release": "npm run test:reports && npm run test:auth && npm run type-check && npm run mobile:type-check && npm run build",
     "dev": "concurrently -k \"npm:dev:server\" \"npm:dev:client\"",
     "dev:client": "vite",
     "dev:server": "tsx watch backend/src/server.ts",
@@ -39,7 +32,6 @@
     "type-check": "tsc --noEmit -p tsconfig.app.json --pretty false && tsc --noEmit -p tsconfig.server.json --pretty false"
   },
   "dependencies": {
-    "@stellar/stellar-sdk": "^17.0.1",
     "@types/express": "^5.0.6",
     "@types/multer": "^2.2.0",
     "@vitejs/plugin-react": "^6.0.4",
@@ -66,6 +58,9 @@
     "@types/pg": "^8.23.1",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
+    "autoprefixer": "^10.7.1",
+    "postcss": "^8.5.35",
+    "tailwindcss": "^3.4.19",
     "typescript": "~6.0.3"
   },
   "allowScripts": {

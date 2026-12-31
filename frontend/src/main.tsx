@@ -6,6 +6,8 @@ import { AuthProvider } from './contexts/AuthContext'
 import { TenantWorkspaceProvider } from './contexts/TenantWorkspaceContext'
 import { preloadRoute } from './routeLoaders'
 import './index.css'
+// Imported after index.css so utilities win ties, matching the former runtime CDN cascade.
+import './tailwind.css'
 
 const CHUNK_RELOAD_KEY = 'votes-chunk-reload-at'
 const CHUNK_RELOAD_WINDOW_MS = 15_000

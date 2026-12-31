@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { isDeepStrictEqual } from 'node:util'
 
 import type {
     FieldReport,
@@ -7,13 +8,6 @@ import type {
     FieldReportStatus,
 } from '../../../shared/fieldReports'
 import { dbEnabled, runTenantOperation } from '../db'
-import {
-    attachIntegritiesToReports,
-    enqueueReportIntegrity,
-    enqueueReportRevision,
-    enqueueReviewAttestation,
-} from '../integrity/integrityRepository'
-import { hashReportForIntegrity } from '../integrity/canonicalizeReport'
 
 export interface FieldReportScope {
     tenantId: string
@@ -242,7 +236,7 @@ export async function listFieldReports(
             viewer?.displayName ?? '',
         ])
         const reports = rows.map((row: { payload: FieldReport }) => row.payload)
-        return attachIntegritiesToReports(client, scope, reports)
+        return reports
     })
 }
 
@@ -280,7 +274,7 @@ export async function getFieldReport(
         ])
         const report = rows[0]?.payload as FieldReport | undefined
         if (!report) return undefined
-        return (await attachIntegritiesToReports(client, scope, [report]))[0]
+        return report
     })
 }
 
@@ -335,8 +329,7 @@ export async function createFieldReport(scope: FieldReportScope, input: FieldRep
             report.updatedAt,
         ])
         const storedReport = rows[0].payload as FieldReport
-        const integrity = await enqueueReportIntegrity(client, scope, storedReport)
-        return { ...storedReport, integrity }
+        return storedReport
     })
 }
 
@@ -348,11 +341,9 @@ export async function updateFieldReport(
 ): Promise<FieldReport | undefined> {
     const current = await getFieldReport(scope, id, viewer)
     if (!current) return undefined
-    const { integrity: _currentIntegrity, ...currentWithoutIntegrity } = current
-    const statusChanged = Boolean(update.status && update.status !== current.status)
 
     const report: FieldReport = {
-        ...currentWithoutIntegrity,
+        ...current,
         ...(update.status ? { status: update.status } : {}),
         ...(update.assignedTo !== undefined ? { assignedTo: update.assignedTo } : {}),
         updatedAt: new Date().toISOString(),
@@ -372,16 +363,7 @@ export async function updateFieldReport(
         `, [scope.tenantId, scope.workspaceId, id, report.status, report.assignedTo ?? '', JSON.stringify(report), report.updatedAt])
         const storedReport = rows[0]?.payload as FieldReport | undefined
         if (!storedReport) return undefined
-        if (statusChanged && update.status) {
-            await enqueueReviewAttestation(
-                client,
-                scope,
-                storedReport,
-                update.status,
-                viewer?.id ?? 'system-reviewer',
-            )
-        }
-        return (await attachIntegritiesToReports(client, scope, [storedReport]))[0]
+        return storedReport
     })
 }
 
@@ -393,9 +375,8 @@ export async function reviseFieldReportEvidence(
 ): Promise<{ report?: FieldReport; unchanged?: boolean }> {
     const current = await getFieldReport(scope, id, viewer)
     if (!current) return {}
-    const { integrity: _currentIntegrity, ...currentWithoutIntegrity } = current
     const report: FieldReport = {
-        ...currentWithoutIntegrity,
+        ...current,
         ...(update.title !== undefined ? { title: update.title } : {}),
         ...(update.observation !== undefined ? { observation: update.observation } : {}),
         ...(update.topic !== undefined ? { topic: update.topic } : {}),
@@ -406,7 +387,11 @@ export async function reviseFieldReportEvidence(
         ...(update.occurredAt !== undefined ? { occurredAt: update.occurredAt } : {}),
         updatedAt: new Date().toISOString(),
     }
-    if (hashReportForIntegrity(current).contentHash === hashReportForIntegrity(report).contentHash) {
+    const contentOf = (value: FieldReport) => [
+        value.title, value.observation, value.topic, value.severity,
+        value.evidenceType, value.occurredAt, value.location, value.attachments,
+    ]
+    if (isDeepStrictEqual(contentOf(current), contentOf(report))) {
         return { report: current, unchanged: true }
     }
 
@@ -443,13 +428,7 @@ export async function reviseFieldReportEvidence(
         ])
         const storedReport = rows[0]?.payload as FieldReport | undefined
         if (!storedReport) return {}
-        const integrity = await enqueueReportRevision(
-            client,
-            scope,
-            storedReport,
-            viewer.id ?? 'system-editor',
-        )
-        return { report: { ...storedReport, integrity } }
+        return { report: storedReport }
     })
 }
 
