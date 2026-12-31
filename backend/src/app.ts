@@ -16,7 +16,7 @@ const distPath = path.resolve(process.cwd(), 'dist')
 
 app.use(express.json())
 
-const defaultDevOrigins = 'http://votes.local,http://localhost:5173,http://127.0.0.1:5173'
+const defaultDevOrigins = 'http://votes-pulse.local,http://votes-pulse.localhost,http://votes.local,http://localhost:5173,http://127.0.0.1:5173'
 const corsOrigins = (process.env.CORS_ORIGIN || defaultDevOrigins)
     .split(',')
     .map(s => s.trim())

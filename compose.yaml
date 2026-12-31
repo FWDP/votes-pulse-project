@@ -31,7 +31,7 @@ services:
       PORT: 8787
       # Local prototype only. Production deployments must omit this override.
       MOBILE_AUTH_PROTOTYPE_ONLY: 'true'
-      CORS_ORIGIN: 'https://votes-pulse.fwdp.org,https://votes-pulse-rel8ph.fwdp.org,http://votes.local,http://localhost:5173,http://127.0.0.1:5173'
+      CORS_ORIGIN: 'https://votes-pulse.fwdp.org,https://votes-pulse-rel8ph.fwdp.org,http://votes-pulse.local,http://votes-pulse.localhost,http://votes.local,http://localhost:5173,http://127.0.0.1:5173'
     volumes:
       - type: bind
         source: ./backend/uploads
