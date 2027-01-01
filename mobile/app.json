@@ -6,6 +6,9 @@
     "orientation": "portrait",
     "scheme": "votesfieldreports",
     "userInterfaceStyle": "light",
+    "web": {
+      "output": "static"
+    },
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "ph.fwdp.votes.fieldreports"

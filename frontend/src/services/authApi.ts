@@ -1,6 +1,10 @@
 import type { WebSession } from '../../../shared/webAuth'
 import { getApiUrl } from '../utils/getApiUrl'
 
+export class SessionRequestError extends Error {
+  constructor(message: string, readonly status: number) { super(message) }
+}
+
 const requestSession = async (options: RequestInit): Promise<WebSession> => {
   const response = await fetch(getApiUrl('/api/auth/session'), {
     ...options,
@@ -9,7 +13,7 @@ const requestSession = async (options: RequestInit): Promise<WebSession> => {
   })
   if (!response.ok) {
     const body = await response.json().catch(() => null) as { error?: string } | null
-    throw new Error(body?.error ?? 'Unable to sign in. Please try again.')
+    throw new SessionRequestError(body?.error ?? 'Unable to sign in. Please try again.', response.status)
   }
   return response.json() as Promise<WebSession>
 }

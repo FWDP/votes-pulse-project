@@ -3,6 +3,7 @@ import { parseBearerToken } from '../middleware/auth'
 import { getWebSession } from '../services/webSessions.service'
 import { ClientOnboardingError, createClient, getClientCoverageOptions, listClients, updateClientCoverage, updateClientStatus } from '../services/clients.service'
 import { InvitationError, resendClientInvitation } from '../services/invitations.service'
+import { createRateLimiter } from '../middleware/security'
 
 const router = Router()
 
@@ -21,6 +22,9 @@ router.use(async (request, response, next) => {
     return response.status(503).json({ error: 'Unable to validate the admin session.' })
   }
 })
+
+const mutationLimit = createRateLimiter(30)
+router.use((request, response, next) => ['GET', 'HEAD', 'OPTIONS'].includes(request.method) ? next() : mutationLimit(request, response, next))
 
 router.get('/options', (_request, response) => response.json(getClientCoverageOptions()))
 router.get('/', async (_request, response) => {

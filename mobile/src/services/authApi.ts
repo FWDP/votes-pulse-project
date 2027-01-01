@@ -1,4 +1,4 @@
-import { isApiConfigured, requestJson } from './apiClient'
+import { allowPrototypeAuth, isApiConfigured, requestJson } from './apiClient'
 import type { MobileSession } from '@/types/session'
 
 interface SignInInput {
@@ -26,7 +26,10 @@ export async function signIn(input: SignInInput): Promise<MobileSession> {
         throw new Error('Enter both email and password.')
     }
 
-    if (!isApiConfigured) return createPrototypeSession(input.email.trim())
+    if (!isApiConfigured) {
+        if (!allowPrototypeAuth) throw new Error('Configure the API URL before signing in. Prototype login is development-only and must be explicitly enabled.')
+        return createPrototypeSession(input.email.trim())
+    }
 
     return requestJson<MobileSession>('/api/mobile/session', {
         method: 'POST',

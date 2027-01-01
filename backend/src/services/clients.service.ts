@@ -145,9 +145,11 @@ export async function listClients(): Promise<ClientSummary[]> {
 }
 
 async function lockClient(client: { query: (sql: string, values?: any[]) => Promise<any> }, id: string) {
-  const { rows } = await client.query(`SELECT c.*, t.status AS tenant_status FROM clients c
-    JOIN tenants t ON t.id=c.tenant_id JOIN users u ON u.id=c.user_id WHERE c.id=$1 FOR UPDATE OF c, t, u`, [id])
+  const { rows } = await client.query('SELECT * FROM clients WHERE id=$1 FOR UPDATE', [id])
   if (!rows[0]) throw new ClientOnboardingError('Client not found.', 404)
+  // Match session issuance: lock the user before the tenant to avoid deadlocks.
+  await client.query('SELECT id FROM users WHERE id=$1 FOR UPDATE', [rows[0].user_id])
+  await client.query('SELECT id FROM tenants WHERE id=$1 FOR UPDATE', [rows[0].tenant_id])
   return rows[0]
 }
 

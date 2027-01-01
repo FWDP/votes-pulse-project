@@ -140,10 +140,22 @@ test('uploads validate type signatures, enforce per-report permissions, and clea
         occurredAt: now, createdAt: now, updatedAt: now, sync: { state: 'queued', retryCount: 0 },
       }
       const stored = await createFieldReport({ tenantId, workspaceId: 'workspace' }, report)
+      const submit = (token: string, body: unknown) => fetch(base + '/api/reports', {
+        method: 'POST', headers: { ...headers(token), 'content-type': 'application/json' }, body: JSON.stringify(body),
+      })
+      const collision = await submit(charlie.token, { ...report, attachments: [], recipient: undefined })
+      assert.equal(collision.status, 409)
+      assert.ok(!(await collision.text()).includes(report.observation))
+      const spoofedRecipient = await submit(charlie.token, { ...report, clientId: 'spoofed-recipient', attachments: [], recipient: { email: 'bob@example.test', displayName: 'Fake recipient' } })
+      assert.equal(spoofedRecipient.status, 400)
+      const noRecipient = await submit(charlie.token, { ...report, clientId: 'unassigned-fixture', attachments: [], recipient: undefined, assignedTo: 'Fake assignee' })
+      assert.equal(noRecipient.status, 201)
+      const ownCreated = (await noRecipient.json()).data
+      assert.equal(ownCreated.assignedTo, undefined)
       assert.equal((await fetch(base + attachment.remoteUrl, { headers: headers(bob.token) })).status, 200)
       assert.equal((await fetch(base + attachment.remoteUrl, { headers: headers(charlie.token) })).status, 404)
       assert.equal((await fetch(base + attachment.remoteUrl, { headers: headers(elsewhere.token) })).status, 404)
-      assert.equal((await listFieldReports({ tenantId, workspaceId: 'workspace' }, { id: 'charlie', displayName: 'Same Display Name' })).length, 0)
+      assert.deepEqual((await listFieldReports({ tenantId, workspaceId: 'workspace' }, { id: 'charlie', displayName: 'Same Display Name' })).map(report => report.id), [ownCreated.id])
       assert.equal((await fetch(base + `/api/reports/${stored.id}`, { method: 'PATCH', headers: { ...headers(bob.token), 'content-type': 'application/json' }, body: JSON.stringify({ status: 'verified' }) })).status, 403)
       assert.equal((await fetch(base + '/api/reports/recipients', { method: 'PUT', headers: { ...headers(bob.token), 'content-type': 'application/json' }, body: JSON.stringify({ accounts: [{ id: 'forged', displayName: 'Forged', email: 'forged@example.test', isSuperadmin: true }] }) })).status, 403)
       const symlink = alicePrefix + 'symlink.pdf'

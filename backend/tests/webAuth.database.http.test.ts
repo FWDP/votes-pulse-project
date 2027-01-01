@@ -20,6 +20,8 @@ let broken = false
 // Only persistence is replaced. HTTP router, bcrypt, token creation and validation are real.
 Pool.prototype.query = (async (sql: string, params: unknown[] = []) => {
   if (broken) throw new Error('database unavailable: secret diagnostic')
+  if (['BEGIN', 'COMMIT', 'ROLLBACK'].includes(sql)) return { rows: [], rowCount: 0 }
+  if (sql.startsWith('SELECT id, password_hash, status FROM users')) return { rows: params[0] === user.id ? [{ ...user }] : [] }
   if (sql.includes('INSERT INTO sessions')) {
     sessions.set(String(params[0]), { user_id: String(params[1]), expires_at: String(params[2]) })
     return { rows: [], rowCount: 1 }
@@ -37,6 +39,10 @@ Pool.prototype.query = (async (sql: string, params: unknown[] = []) => {
   assert.match(sql, /u\.status\s*=\s*'active'/)
   return { rows: params[0] === user.username && user.status === 'active' ? [{ ...user }] : [] }
 }) as typeof Pool.prototype.query
+Pool.prototype.connect = (async () => ({
+  query: (sql: string, params?: unknown[]) => (Pool.prototype.query as any)(sql, params),
+  release: () => undefined,
+})) as unknown as typeof Pool.prototype.connect
 const { default: application } = await import('../src/app')
 const app = express()
 const { requireSession } = await import('../src/middleware/auth')

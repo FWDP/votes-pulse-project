@@ -30,8 +30,40 @@ const BOUNDARY_REQUEST_TIMEOUT_MS = 30_000
 const PSA_CACHE_TTL_MS = 6 * 60 * 60 * 1000
 const BOUNDARY_CACHE_TTL_MS = 24 * 60 * 60 * 1000
 const CLIENT_CACHE_SECONDS = 60 * 60
+const MAX_CACHED_RESPONSES = 256
+const MAX_PENDING_REQUESTS = 32
+
+function cacheResponse<T>(cache: Map<string, T>, key: string, value: T) {
+    if (!cache.has(key) && cache.size >= MAX_CACHED_RESPONSES) cache.delete(cache.keys().next().value!)
+    cache.set(key, value)
+}
+
+// Never return the provider's URLs: PSA includes its API token in pagination.
+function localPageLink(value: unknown, endpoint: string, filters: Record<string, string> = {}): string | null {
+    if (typeof value !== 'string' || !value) return null
+    try {
+        const upstream = new URL(value, PSA_BASE_URL)
+        const page = upstream.searchParams.get('page')
+        if (!page || !/^\d{1,5}$/.test(page) || Number(page) < 1) return null
+        const query = new URLSearchParams(filters)
+        query.set('page', page)
+        const pageSize = upstream.searchParams.get('page_size')
+        if (pageSize && /^\d{1,4}$/.test(pageSize) && Number(pageSize) >= 1 && Number(pageSize) <= 1000) query.set('page_size', pageSize)
+        return `/api/geography/${endpoint}?${query}`
+    } catch { return null }
+}
 
 const NCR_REGION_CODE = '1300000000'
+
+router.use((request, response, next) => {
+    for (const [key, maximum] of [['page', 10_000], ['page_size', 1000]] as const) {
+        const value = request.query[key]
+        if (value !== undefined && (typeof value !== 'string' || !/^\d{1,5}$/.test(value) || Number(value) < 1 || Number(value) > maximum)) {
+            return response.status(400).json({ message: `Invalid ${key} parameter` })
+        }
+    }
+    next()
+})
 
 // GeoRiskPH represents Manila as its 14 PSGC submunicipalities instead of a
 // single parent-city feature. Resolve the parent selection to those child
@@ -346,6 +378,7 @@ const getUpstreamPSGCData = async (
     const pending = pendingPSARequests.get(cacheKey)
 
     if (pending) return pending
+    if (pendingPSARequests.size >= MAX_PENDING_REQUESTS) throw new PSARequestError('Geography service is busy.')
 
     const request = (async () => {
         let response: globalThis.Response
@@ -359,24 +392,14 @@ const getUpstreamPSGCData = async (
                     REQUEST_TIMEOUT_MS,
                 ),
             })
-        } catch (error) {
-            const reason =
-                error instanceof Error
-                    ? error.message
-                    : String(error)
-
-            throw new PSARequestError(
-                `Unable to reach PSA PSGC: ${reason}`,
-            )
+        } catch {
+            throw new PSARequestError('Unable to reach PSA PSGC.')
         }
 
         if (!response.ok) {
-            const body = await response.text()
-
             console.error(
                 'PSA PSGC request failed:',
                 response.status,
-                body.slice(0, 500),
             )
 
             throw new PSARequestError(
@@ -407,7 +430,7 @@ const getUpstreamPSGCData = async (
             throw new PSARequestError('PSA PSGC returned an invalid geography response')
         }
 
-        psaResponseCache.set(cacheKey, {
+        cacheResponse(psaResponseCache, cacheKey, {
             expiresAt: Date.now() + PSA_CACHE_TTL_MS,
             payload: normalizedPayload,
         })
@@ -468,10 +491,13 @@ const getLocalPSGCData = (
             (level === 'municipalities' && isMunicipalityOrCity(record))),
     )
     const pageSize = Number(filters.page_size || 100)
-    const offset = (Number(filters.page || 1) - 1) * pageSize
+    const page = Number(filters.page || 1)
+    const offset = (page - 1) * pageSize
+    const link = (number: number) => `?${new URLSearchParams({ ...filters, page: String(number), page_size: String(pageSize) })}`
     return {
         count: records.length,
-        next: offset + pageSize < records.length ? 'local-next-page' : null,
+        next: offset + pageSize < records.length ? link(page + 1) : null,
+        previous: page > 1 ? link(page - 1) : null,
         psgc_data: records.slice(offset, offset + pageSize),
     }
 }
@@ -503,7 +529,7 @@ const getAllPSGCRecords = async (
     const records: PSGCRecord[] = []
     let page = 1
 
-    while (true) {
+    while (page <= 10 && records.length <= 10_000) {
         const payload = await getPSGCData(level, {
             ...filters,
             page: String(page),
@@ -525,6 +551,7 @@ const getAllPSGCRecords = async (
 
         page += 1
     }
+    return extractPSGCData(getLocalPSGCData(level, { ...filters, page_size: '10000' }))
 }
 
 const sendGeographyError = (
@@ -557,7 +584,7 @@ const isNumericCode = (
 ): value is string => {
     return (
         typeof value === 'string' &&
-        /^\d+$/.test(value)
+        /^\d{1,5}$/.test(value)
     )
 }
 
@@ -663,6 +690,7 @@ const getBoundaryData = async (
     const pending = pendingBoundaryRequests.get(cacheKey)
 
     if (pending) return pending
+    if (pendingBoundaryRequests.size >= MAX_PENDING_REQUESTS) throw new Error('Boundary service is busy.')
 
     const request = (async () => {
         let response: globalThis.Response
@@ -709,7 +737,7 @@ const getBoundaryData = async (
         const featureCollection = payload as GeoJsonFeatureCollection
         if (!region) featureCollection.features = applyVisayasRegionBoundaries(featureCollection.features)
 
-        boundaryResponseCache.set(cacheKey, {
+        cacheResponse(boundaryResponseCache, cacheKey, {
             expiresAt: Date.now() + BOUNDARY_CACHE_TTL_MS,
             payload: featureCollection,
         })
@@ -888,17 +916,19 @@ router.get(
 router.get(
     '/regions',
     async (
-        _request: Request,
+        request: Request,
         response: Response,
     ) => {
         try {
-            const payload = await getPSGCData('regions')
+            const payload = await getPSGCData('regions', {
+                page: String(request.query.page ?? ''), page_size: String(request.query.page_size ?? ''),
+            })
 
             setGeographyCacheHeader(response)
             response.json({
                 count: payload.count ?? null,
-                next: payload.next ?? null,
-                previous: payload.previous ?? null,
+                next: localPageLink(payload.next, 'regions'),
+                previous: localPageLink(payload.previous, 'regions'),
                 data: extractPSGCData(payload).map(
                     toRegionResponse,
                 ),
@@ -947,8 +977,8 @@ router.get(
             setGeographyCacheHeader(response)
             response.json({
                 count: data.length,
-                next: payload.next ?? null,
-                previous: payload.previous ?? null,
+                next: localPageLink(payload.next, 'provinces', { reg }),
+                previous: localPageLink(payload.previous, 'provinces', { reg }),
                 data,
             })
         } catch (error) {

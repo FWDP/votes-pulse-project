@@ -21,6 +21,10 @@ export interface FieldReportViewer {
     isSuperadmin?: boolean
 }
 
+export class FieldReportConflictError extends Error {
+    constructor() { super('This client report identifier is already in use.') }
+}
+
 const reportStore = (() => {
     const root = globalThis as typeof globalThis & {
         __votesFieldReports?: Map<string, FieldReport>
@@ -289,7 +293,10 @@ export async function canAccessReportAttachment(scope: FieldReportScope, viewer:
 
 export async function createFieldReport(scope: FieldReportScope, input: FieldReport): Promise<FieldReport> {
     const existing = (await listFieldReports(scope)).find(report => report.clientId === input.clientId)
-    if (existing) return existing
+    if (existing) {
+        if (existing.reporter.id !== input.reporter.id) throw new FieldReportConflictError()
+        return existing
+    }
 
     const report = prepareStoredReport(input)
     if (!useDatabase()) {
@@ -338,6 +345,7 @@ export async function createFieldReport(scope: FieldReportScope, input: FieldRep
             report.updatedAt,
         ])
         const storedReport = rows[0].payload as FieldReport
+        if (storedReport.reporter.id !== input.reporter.id) throw new FieldReportConflictError()
         return storedReport
     })
 }

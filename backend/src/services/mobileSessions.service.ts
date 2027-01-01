@@ -4,6 +4,7 @@ import bcrypt from 'bcryptjs'
 import type { MobileSession, MobileSessionUser } from '../../../shared/mobileSessions'
 import { dbEnabled, query } from '../db'
 import { storedSessionToken } from './sessionTokens'
+import { issueDatabaseSession } from './sessionIssuance.service'
 
 type StoredSession = MobileSession & { expiresAt: string }
 
@@ -89,9 +90,10 @@ export const createMobileSession = async (
     password: string,
 ): Promise<MobileSession> => {
     const normalizedEmail = email.trim().toLowerCase()
+    if (Buffer.byteLength(password, 'utf8') > 72) throw new Error('Invalid email or password.')
     if (!dbEnabled) return createPrototypeMobileSession(normalizedEmail, password)
 
-    const { rows } = await query(`
+    const selection = `
         SELECT u.id, u.email, u.display_name, u.password_hash, u.home_location,
           u.coverage_code, u.province_code, u.region_code,
           m.tenant_id, m.role, w.id AS workspace_id
@@ -103,12 +105,12 @@ export const createMobileSession = async (
           ORDER BY id LIMIT 1) w ON true
         WHERE lower(u.email)=$1 AND u.status='active'
         ORDER BY m.tenant_id LIMIT 1
-    `, [normalizedEmail])
-    const row = rows[0]
-    if (!row?.password_hash || !await bcrypt.compare(password, row.password_hash)) throw new Error('Invalid email or password.')
-    const token = `mobile-${randomUUID()}`
-    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString()
-    await query('INSERT INTO sessions (token, user_id, expires_at) VALUES ($1,$2,$3)', [storedSessionToken(token), row.id, expiresAt])
+    `
+    const { rows } = await query(selection, [normalizedEmail])
+    const candidate = rows[0]
+    if (!candidate?.password_hash || !await bcrypt.compare(password, candidate.password_hash)) throw new Error('Invalid email or password.')
+    const { token, expiresAt, profile: row } = await issueDatabaseSession(candidate.id, candidate.password_hash, async client =>
+        (await client.query(selection + ' FOR SHARE OF m, t', [normalizedEmail])).rows[0])
     const role = String(row.role).toLowerCase()
     return {
         token, expiresAt, mode: 'connected', user: {

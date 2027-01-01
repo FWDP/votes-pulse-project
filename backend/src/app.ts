@@ -9,7 +9,7 @@ import reportsRouter from './routes/reports'
 import electionsRouter from './routes/elections'
 import mobileRouter from './routes/mobile'
 import authRouter from './routes/auth'
-import { dbEnabled } from './db'
+import { dbEnabled, query } from './db'
 import { createRateLimiter, RequestValidationError, safeErrorHandler, securityHeaders } from './middleware/security'
 
 const app = express()
@@ -47,11 +47,12 @@ app.get('/api/health', (_request, response) => {
     })
 })
 
-app.get('/api/readiness', (_request, response) => {
-    const ready = dbEnabled
+app.get('/api/readiness', async (_request, response) => {
+    let ready = false
+    if (dbEnabled) { try { await query('SELECT 1'); ready = true } catch { /* No database diagnostics in the public response. */ } }
     return response.status(ready ? 200 : 503).json({
         ready,
-        database: dbEnabled ? 'configured' : 'unconfigured',
+        database: ready ? 'available' : dbEnabled ? 'unavailable' : 'unconfigured',
     })
 })
 

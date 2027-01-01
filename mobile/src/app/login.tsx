@@ -7,11 +7,13 @@ import { FormField } from '@/components/FormField'
 import { Screen } from '@/components/Screen'
 import { colors } from '@/constants/theme'
 import { useSession } from '@/context/SessionContext'
+import { allowPrototypeAuth, isApiConfigured } from '@/services/apiClient'
 
 export default function LoginScreen() {
     const { session, signIn } = useSession()
-    const [email, setEmail] = useState('field@example.test')
-    const [password, setPassword] = useState('prototype')
+    const prototype = allowPrototypeAuth && !isApiConfigured
+    const [email, setEmail] = useState(prototype ? 'field@example.test' : '')
+    const [password, setPassword] = useState(prototype ? 'prototype' : '')
     const [loading, setLoading] = useState(false)
     const [error, setError] = useState('')
 
@@ -43,7 +45,7 @@ export default function LoginScreen() {
                     <FormField label="Password" value={password} onChangeText={setPassword} secureTextEntry autoComplete="password" />
                     {error ? <Text style={styles.error}>{error}</Text> : null}
                     <Button label="Sign in" onPress={() => void submit()} loading={loading} />
-                    <Text style={styles.prototype}>Prototype mode uses the prefilled credentials when no API URL is configured.</Text>
+                    {prototype && <Text style={styles.prototype}>Development prototype: reports stay on this device.</Text>}
                 </View>
             </Screen>
         </KeyboardAvoidingView>

@@ -1,10 +1,11 @@
-import { randomUUID, timingSafeEqual } from 'node:crypto'
+import { timingSafeEqual } from 'node:crypto'
 import bcrypt from 'bcryptjs'
 import type { WebSession, WebUser } from '../../../shared/webAuth'
 import { authMemberships } from '../config/auth.config'
 import { developmentWebUsers } from '../config/webAuth.config'
 import { dbEnabled, query } from '../db'
 import { storedSessionToken } from './sessionTokens'
+import { issueDatabaseSession, SessionIssuanceError } from './sessionIssuance.service'
 import { createDevelopmentMobileSession, getPrototypeMobileSession, revokeMobileSession } from './mobileSessions.service'
 
 // Track browser issuance separately: prototype mobile credentials must never
@@ -41,9 +42,10 @@ const sessionWorkspace = (row: Record<string, any>) => ({
 })
 
 export const createWebSession = async (username: string, password: string): Promise<WebSession> => {
+  if (Buffer.byteLength(password, 'utf8') > 72) throw new WebAuthenticationError()
   if (dbEnabled) {
     // Web authentication must never honor MOBILE_AUTH_PROTOTYPE_ONLY.
-    const { rows } = await query(`
+    const selection = `
       SELECT u.*, m.tenant_id, m.role, m.workspace_ids, t.slug AS tenant_slug, t.name AS tenant_name,
         w.id AS workspace_id, w.slug AS workspace_slug, w.name AS workspace_name, w.product AS workspace_product
       FROM users u
@@ -52,13 +54,19 @@ export const createWebSession = async (username: string, password: string): Prom
       LEFT JOIN workspaces w ON w.id = (m.workspace_ids->>0) AND w.tenant_id = m.tenant_id
       WHERE lower(u.username) = $1 AND u.status = 'active'
       ORDER BY m.tenant_id LIMIT 1
-    `, [username.trim().toLowerCase()])
+    `
+    const values = [username.trim().toLowerCase()]
+    const { rows } = await query(selection, values)
     const row = rows[0]
     if (!row?.password_hash || !await bcrypt.compare(password, row.password_hash)) throw new WebAuthenticationError()
-    const token = `mobile-${randomUUID()}`
-    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString()
-    await query('INSERT INTO sessions (token, user_id, expires_at) VALUES ($1, $2, $3)', [storedSessionToken(token), row.id, expiresAt])
-    return { token, expiresAt, user: databaseWebUser(row), ...sessionWorkspace(row) }
+    try {
+      const issued = await issueDatabaseSession(row.id, row.password_hash, async client =>
+        (await client.query(selection + ' FOR SHARE OF m, t', values)).rows[0])
+      return { token: issued.token, expiresAt: issued.expiresAt, user: databaseWebUser(issued.profile), ...sessionWorkspace(issued.profile) }
+    } catch (error) {
+      if (error instanceof SessionIssuanceError) throw new WebAuthenticationError()
+      throw error
+    }
   }
   if (process.env.NODE_ENV === 'production') throw new WebAuthenticationError()
   const expected = process.env.WEB_DEV_PASSWORD

@@ -7,6 +7,7 @@ import multer from 'multer'
 import { requireSession, type AuthRequest } from '../middleware/auth'
 import {
   createFieldReport,
+  FieldReportConflictError,
   canAccessReportAttachment,
   getFieldReport,
   listFieldReportRecipients,
@@ -177,6 +178,8 @@ router.post('/', async (request: AuthRequest, response) => {
     : submittedLocation.label
   const report: FieldReport = {
     ...submittedReport,
+    recipient: undefined,
+    assignedTo: undefined,
     location: {
       ...submittedLocation,
       label: locationLabel,
@@ -199,6 +202,9 @@ router.post('/', async (request: AuthRequest, response) => {
 
   try {
     report.attachments = await authorizeAttachments(request, report.attachments)
+    if (submittedReport.recipient && !submittedReport.recipient.id) {
+      return response.status(400).json({ error: 'Select a recipient from this workspace.' })
+    }
     if (submittedReport.recipient?.id) {
       const recipients = await listFieldReportRecipients(getScope(request))
       const authorizedRecipient = recipients.find(recipient => recipient.id === submittedReport.recipient?.id)
@@ -211,6 +217,7 @@ router.post('/', async (request: AuthRequest, response) => {
     const data = await createFieldReport(getScope(request), report)
     return response.status(201).json({ data })
   } catch (error) {
+    if (error instanceof FieldReportConflictError) return response.status(409).json({ error: error.message })
     if (error instanceof RequestValidationError) return response.status(error.status).json({ error: error.message })
     console.error('Unable to create field report:', error)
     return response.status(500).json({ error: 'Unable to create field report.' })

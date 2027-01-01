@@ -2,6 +2,13 @@
 
 Focused Expo/React Native client for collecting Field Reports and synchronizing them with the VOTES Web App.
 
+The security update uses Expo SDK 58 and aligned native dependencies. Rebuild and
+reinstall any custom development client created for SDK 57. Before release,
+configure an HTTPS API origin, run `npm run type-check` and `npx expo install --check`
+in this directory, then test authentication, camera uploads, GPS and offline sync
+on a device. The `minimatch` override patches Expo's fingerprint dependency and is
+validated through bundle export and native fingerprint generation.
+
 ## Foundation included
 
 - Expo Router navigation with reports, new-report and profile screens
@@ -54,7 +61,10 @@ npm run mobile:android:dev-client
 
 Rebuild and reinstall that client after adding or upgrading a native Expo module. An older client can otherwise fail with errors such as `Cannot find native module 'ExpoLinking'` even when the JavaScript dependency is installed.
 
-Without an API URL, the app runs in prototype mode. Use the prefilled login credentials; reports remain on the device.
+Prototype login requires a development build, no API URL, and
+`EXPO_PUBLIC_ENABLE_PROTOTYPE_AUTH=true`. Reports remain on the device in that
+mode. Release builds require an HTTPS API URL and never accept prototype
+sessions. Invalid or expired stored sessions are discarded on startup.
 
 ## Connect to the backend
 

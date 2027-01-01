@@ -10,7 +10,7 @@ router.use((_request, response, next) => {
   next()
 })
 
-// Process-local protection, intentionally independent of client-supplied headers.
+// Process-local protection uses Express's explicitly configured proxy trust.
 // A deployment behind a proxy should apply an additional shared edge limiter.
 const loginAttempts = new Map<string, { count: number; resetAt: number }>()
 const loginWindowMs = 60_000
@@ -22,7 +22,7 @@ router.post('/session', async (request, response) => {
   for (const [ip, entry] of loginAttempts) {
     if (entry.resetAt <= now) loginAttempts.delete(ip)
   }
-  const ip = request.socket.remoteAddress ?? 'unknown'
+  const ip = request.ip ?? request.socket.remoteAddress ?? 'unknown'
   let attempts = loginAttempts.get(ip)
   if (!attempts) {
     // Refuse new buckets when full, rather than evicting active limits.

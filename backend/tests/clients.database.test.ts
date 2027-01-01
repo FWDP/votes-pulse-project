@@ -196,6 +196,35 @@ test('onboards all coverage types, authenticates client workspaces, and rolls ba
     assert.equal(restored.user.coverageScope, 'region')
     assert.deepEqual(restored.user.coverageAssignments?.map(area => area.id), ['1800000000', '0700000000'])
     await assert.rejects(createWebSession('client0', 'incorrect-password'))
+
+    // Pause after a password check, revoke access, then allow login to continue.
+    // Session insertion must recheck authorization rather than trust its old row.
+    const originalCompare = bcrypt.compare
+    let passwordChecked!: () => void
+    let continueLogin!: () => void
+    const checked = new Promise<void>(resolve => { passwordChecked = resolve })
+    const resume = new Promise<void>(resolve => { continueLogin = resolve })
+    const targetHash = beforeEdit.rows[0].password_hash
+    bcrypt.compare = (async (value: string, hash: string) => {
+      const accepted = await originalCompare(value, hash)
+      if (hash === targetHash && accepted) { passwordChecked(); await resume }
+      return accepted
+    }) as typeof bcrypt.compare
+    try {
+      const inFlight = createWebSession(target.username, password)
+      const denied = assert.rejects(inFlight)
+      await checked
+      assert.equal((await patch(target.id, 'status', { status: 'inactive' })).status, 200)
+      continueLogin()
+      await denied
+      assert.equal((await db.query('SELECT count(*)::int AS count FROM sessions WHERE user_id=$1', [target.userId])).rows[0].count, 0)
+    } finally { continueLogin(); bcrypt.compare = originalCompare }
+    assert.equal((await patch(target.id, 'status', { status: 'active' })).status, 200)
+    const maximumPassword = 'p'.repeat(72)
+    await db.query('UPDATE users SET password_hash=$1 WHERE id=$2', [await bcrypt.hash(maximumPassword, 4), target.userId])
+    assert.ok(await createWebSession(target.username, maximumPassword))
+    await assert.rejects(createWebSession(target.username, maximumPassword + 'extra'))
+    await assert.rejects(createMobileSession('client0@example.test', maximumPassword + 'extra'))
   } finally {
     if (server) await new Promise<void>((resolve, reject) => server!.close(error => error ? reject(error) : resolve()))
     if (closeDatabase) await closeDatabase()

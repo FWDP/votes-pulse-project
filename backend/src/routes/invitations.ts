@@ -8,7 +8,7 @@ router.use((request, response, next) => {
   response.setHeader('Referrer-Policy', 'no-referrer')
   const now = Date.now()
   for (const [ip, entry] of attempts) if (entry.resetAt <= now) attempts.delete(ip)
-  const ip = request.socket.remoteAddress ?? 'unknown'
+  const ip = request.ip ?? request.socket.remoteAddress ?? 'unknown'
   let entry = attempts.get(ip)
   if (!entry) {
     if (attempts.size >= 1000) return response.status(429).json({ error: 'Too many invitation requests. Try again later.' })

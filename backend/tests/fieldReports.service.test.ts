@@ -66,6 +66,13 @@ test('creates an idempotent report and updates review state', async () => {
     assert.equal(updated?.assignedTo, 'Operations desk')
 })
 
+test('idempotency never returns another reporter’s report with a matching client id', async () => {
+    const original = makeReport()
+    await createFieldReport(scope, original)
+    await assert.rejects(createFieldReport(scope, { ...original, reporter: { id: 'other-reporter', displayName: 'Test Reporter' } }), /identifier is already in use/)
+    assert.equal((await listFieldReports(scope)).length, 1)
+})
+
 test('creates an intentional evidence revision without changing report identity', async () => {
     const created = await createFieldReport(scope, makeReport())
     const revised = await reviseFieldReportEvidence(scope, created.id, {

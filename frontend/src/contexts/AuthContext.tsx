@@ -7,7 +7,7 @@ import {
 import type { GeographySelection } from '../types/geography'
 import type { WebSession } from '../../../shared/webAuth'
 import type { CoverageAssignment } from '../../../shared/clients'
-import { createWebSession, getWebSession, revokeWebSession } from '../services/authApi'
+import { createWebSession, getWebSession, revokeWebSession, SessionRequestError } from '../services/authApi'
 import { geographyForAssignment, isSameGeography } from '../utils/geography'
 
 export type TestUser = {
@@ -307,6 +307,32 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const timeout = window.setTimeout(clearSession, Math.min(remaining, 2_147_483_647))
     return () => window.clearTimeout(timeout)
   }, [session])
+
+  React.useEffect(() => {
+    if (!session?.token) return
+    const token = session.token
+    const controller = new AbortController()
+    let checking = false
+    const revalidate = async () => {
+      if (checking || document.visibilityState === 'hidden') return
+      checking = true
+      try {
+        const restored = await getWebSession(token, controller.signal)
+        if (!controller.signal.aborted) setSession(current => current?.token === token
+          ? JSON.stringify(current) === JSON.stringify(restored) ? current : restored : current)
+      } catch (error) {
+        if (!controller.signal.aborted && error instanceof SessionRequestError && error.status === 401) clearSession()
+      } finally { checking = false }
+    }
+    const timer = window.setInterval(() => void revalidate(), 30_000)
+    const onFocus = () => { void revalidate() }
+    window.addEventListener('focus', onFocus)
+    document.addEventListener('visibilitychange', onFocus)
+    return () => {
+      controller.abort(); window.clearInterval(timer)
+      window.removeEventListener('focus', onFocus); document.removeEventListener('visibilitychange', onFocus)
+    }
+  }, [session?.token])
 
   const accessibleWorkspaces = useMemo(() => session?.tenant && session.workspace ? [{
     tenant: session.tenant, workspace: session.workspace,
