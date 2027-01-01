@@ -1,4 +1,4 @@
-import type { ClientCoverageOptions, ClientOnboardingInput, ClientSummary } from '../../../shared/clients'
+import type { ClientCoverageOptions, ClientOnboardingInput, ClientSummary, InvitationDelivery } from '../../../shared/clients'
 import { getApiUrl } from '../utils/getApiUrl'
 
 async function request<T>(token: string, path = '', options: RequestInit = {}): Promise<T> {
@@ -13,3 +13,4 @@ async function request<T>(token: string, path = '', options: RequestInit = {}): 
 export const getClientOptions = (token: string, signal?: AbortSignal) => request<ClientCoverageOptions>(token, '/options', { signal })
 export const getClients = (token: string, signal?: AbortSignal) => request<{ data: ClientSummary[] }>(token, '', { signal })
 export const onboardClient = (token: string, input: ClientOnboardingInput) => request<ClientSummary>(token, '', { method: 'POST', body: JSON.stringify(input) })
+export const resendInvitation = (token: string, clientId: string) => request<InvitationDelivery>(token, `/${encodeURIComponent(clientId)}/invitation`, { method: 'POST' })

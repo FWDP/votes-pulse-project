@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { useAuth } from '../../contexts/AuthContext'
-import { getClientOptions, getClients, onboardClient } from '../../services/clientsApi'
+import { getClientOptions, getClients, onboardClient, resendInvitation } from '../../services/clientsApi'
 import type { ClientCoverageKind, ClientCoverageOptions, ClientSummary } from '../../../../shared/clients'
 import CoverageMultiSelect, { type CoverageOption } from '../../components/admin/CoverageMultiSelect'
 
@@ -17,6 +17,8 @@ export default function ClientsPage() {
   const [error, setError] = useState('')
   const [created, setCreated] = useState<ClientSummary>()
   const [saving, setSaving] = useState(false)
+  const [setupMode, setSetupMode] = useState<'email' | 'manual'>('manual')
+  const [resending, setResending] = useState('')
   const submitting = useRef(false)
   const [kind, setKind] = useState<ClientCoverageKind>('region')
   const [regionCode, setRegionCode] = useState('')
@@ -28,7 +30,7 @@ export default function ClientsPage() {
     const controller = new AbortController()
     setLoading(true); setLoadError('')
     void Promise.all([getClientOptions(token, controller.signal), getClients(token, controller.signal)])
-      .then(([coverage, result]) => { if (!controller.signal.aborted) { setOptions(coverage); setClients(result.data) } })
+      .then(([coverage, result]) => { if (!controller.signal.aborted) { setOptions(coverage); setClients(result.data); setSetupMode(coverage.emailInvitationsAvailable ? 'email' : 'manual') } })
       .catch(error => { if (!controller.signal.aborted) setLoadError(error.message) })
       .finally(() => { if (!controller.signal.aborted) setLoading(false) })
     return () => controller.abort()
@@ -49,12 +51,13 @@ export default function ClientsPage() {
     if (!token || submitting.current || !coverage) return
     const form = event.currentTarget
     const data = new FormData(form)
-    if (data.get('password') !== data.get('confirmPassword')) { setError('The passwords do not match.'); return }
+    if (setupMode === 'manual' && data.get('password') !== data.get('confirmPassword')) { setError('The passwords do not match.'); return }
     submitting.current = true; setSaving(true); setError(''); setCreated(undefined)
     try {
       const result = await onboardClient(token, {
         clientName: String(data.get('clientName') ?? ''), displayName: String(data.get('displayName') ?? ''),
-        email: String(data.get('email') ?? ''), username: String(data.get('username') ?? ''), password: String(data.get('password') ?? ''), coverageKind: kind,
+        email: String(data.get('email') ?? ''), username: String(data.get('username') ?? ''), coverageKind: kind,
+        ...(setupMode === 'email' ? { sendInvitation: true } : { password: String(data.get('password') ?? '') }),
         ...(kind === 'party-list' ? { partyListIds: selectedIds, electionYear: options!.partyLists.find(party => party.id === selectedIds[0])!.electionYear }
           : { coverageCodes: selectedIds }),
       })
@@ -62,6 +65,18 @@ export default function ClientsPage() {
       setRegionCode(''); setSelectedIds([])
     } catch (error) { setError(error instanceof Error ? error.message : 'Unable to create client.') }
     finally { submitting.current = false; setSaving(false) }
+  }
+
+  async function resend(clientId: string) {
+    if (!token || resending) return
+    setResending(clientId); setError('')
+    try {
+      const invitation = await resendInvitation(token, clientId)
+      setClients(current => current.map(client => client.id === clientId ? { ...client, invitation } : client))
+      setCreated(current => current?.id === clientId ? { ...current, invitation } : current)
+      if (invitation.status === 'failed') setError('The invitation could not be sent. Check email delivery settings before retrying.')
+    } catch (error) { setError(error instanceof Error ? error.message : 'Unable to resend invitation.') }
+    finally { setResending('') }
   }
 
   return <div className="mx-auto w-full max-w-7xl space-y-6 px-4 py-6 sm:px-6 lg:px-8">
@@ -74,7 +89,14 @@ export default function ClientsPage() {
     </div>
     {loading && <p role="status" className="text-sm text-slate-500">Loading clients and coverage options…</p>}
     {loadError && <div role="alert" className="rounded-xl bg-rose-50 p-4 text-sm text-rose-700">{loadError} <button type="button" onClick={() => setRetry(value => value + 1)} className="ml-2 font-semibold underline">Retry</button></div>}
-    {created && <div role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900"><strong>{created.clientName} is ready.</strong> Sign-in username: <strong>{created.username}</strong>. Coverage: {created.coverageLabel}. Share the initial password with the client through your agreed secure channel.</div>}
+    {error && <p role="alert" className="rounded-xl bg-rose-50 p-4 text-sm text-rose-700">{error}</p>}
+    {created && <div role="status" className={`rounded-xl border p-4 text-sm ${created.invitation?.status === 'failed' ? 'border-amber-200 bg-amber-50 text-amber-900' : 'border-emerald-200 bg-emerald-50 text-emerald-900'}`}>
+      <strong>{created.clientName} was created.</strong> Username: <strong>{created.username}</strong>. Coverage: {created.coverageLabel}.{' '}
+      {created.accountStatus !== 'invited' ? 'Share the initial password through your agreed secure channel.'
+        : created.invitation?.status === 'sent' ? `An invitation was sent to ${created.email}. The client will set their own password.`
+          : created.invitation?.status === 'failed' ? 'The invitation email failed. The account is pending activation; use Resend invitation after checking email settings.'
+            : 'The account is pending activation. Email delivery has not been confirmed.'}
+    </div>}
     {!loading && !loadError && options && <form onSubmit={submit} className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6"><fieldset disabled={saving} className="min-w-0 space-y-6">
       <legend className="mb-5 text-lg font-semibold text-slate-900">Onboard a new client</legend>
       <div className="grid gap-4 md:grid-cols-2">
@@ -82,8 +104,17 @@ export default function ClientsPage() {
         <label className="text-sm font-medium text-slate-700">Administrator name<input name="displayName" required maxLength={160} className={fieldClass} autoComplete="name" /></label>
         <label className="text-sm font-medium text-slate-700">Contact email<input name="email" type="email" required maxLength={254} className={fieldClass} autoComplete="email" /></label>
         <label className="text-sm font-medium text-slate-700">Sign-in username<input name="username" required minLength={3} maxLength={160} className={fieldClass} autoComplete="off" autoCapitalize="none" spellCheck={false} /></label>
+        <div className="space-y-2 md:col-span-2">
+          <label className="block text-sm font-medium text-slate-700">Account setup<select value={setupMode} onChange={event => setSetupMode(event.target.value as 'email' | 'manual')} className={fieldClass}>
+            <option value="email" disabled={!options.emailInvitationsAvailable}>Email invitation · Client sets their password</option>
+            <option value="manual">Manual setup · Set an initial password</option>
+          </select></label>
+          <p className="text-xs text-slate-500">{options.emailInvitationsAvailable ? 'Invitation links are valid for 72 hours and can be used once.' : 'Email delivery needs configuration. Manual account setup is available in the meantime.'}</p>
+        </div>
+        {setupMode === 'manual' && <>
         <label className="text-sm font-medium text-slate-700">Initial password<input name="password" type="password" required minLength={12} maxLength={72} className={fieldClass} autoComplete="new-password" /><span className="mt-1 block text-xs font-normal text-slate-500">12 characters minimum; 72 UTF-8 bytes maximum.</span></label>
         <label className="text-sm font-medium text-slate-700">Confirm password<input name="confirmPassword" type="password" required minLength={12} maxLength={72} className={fieldClass} autoComplete="new-password" /></label>
+        </>}
       </div>
       <div className="grid gap-4 border-t border-slate-100 pt-5 md:grid-cols-2">
         <label className="text-sm font-medium text-slate-700">Coverage type<select value={kind} onChange={event => { setKind(event.target.value as ClientCoverageKind); setRegionCode(''); setSelectedIds([]) }} className={fieldClass}>{Object.entries(labels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
@@ -92,12 +123,32 @@ export default function ClientsPage() {
       </div>
       <p className="rounded-lg bg-slate-50 p-3 text-sm text-slate-600">{coverage || 'Select at least one coverage option for this client.'} Access is limited to the assigned selections.</p>
       <p className="text-xs text-slate-500">Geography reference: {options.geographyDate}. Party-list organizations use the 2025 election dataset.</p>
-      {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}
-      <button type="submit" disabled={saving || !coverage} className="rounded-lg bg-emerald-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-50">{saving ? 'Creating client…' : 'Create client and login'}</button>
+      <button type="submit" disabled={saving || !coverage} className="rounded-lg bg-emerald-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-50">{saving ? 'Creating client…' : setupMode === 'email' ? 'Create client and send invitation' : 'Create client and login'}</button>
     </fieldset></form>}
     <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm"><h2 className="border-b border-slate-200 px-5 py-4 font-semibold text-slate-800">Onboarded clients</h2>
       {!clients.length && <p className="p-5 text-sm text-slate-500">{loading ? 'Loading…' : 'No clients onboarded through this page yet.'}</p>}
-      {clients.length > 0 && <div className="overflow-x-auto"><table className="min-w-full text-left text-sm"><thead className="bg-slate-50 text-slate-500"><tr><th className="px-5 py-3">Client</th><th className="px-5 py-3">Administrator</th><th className="px-5 py-3">Coverage</th><th className="px-5 py-3">Created</th></tr></thead><tbody>{clients.map(client => <tr key={client.id} className="border-t border-slate-100 text-slate-700"><td className="px-5 py-3 font-medium">{client.clientName}</td><td className="px-5 py-3">{client.displayName}<div className="text-xs text-slate-500">{client.username} · {client.email}</div></td><td className="px-5 py-3">{client.coverageLabel}<div className="text-xs text-slate-500">{labels[client.coverageKind]}</div></td><td className="px-5 py-3">{new Date(client.createdAt).toLocaleDateString()}</td></tr>)}</tbody></table></div>}
+      {clients.length > 0 && <div className="overflow-x-auto"><table className="min-w-full text-left text-sm">
+        <thead className="bg-slate-50 text-slate-500"><tr>
+          <th className="px-5 py-3">Client</th><th className="px-5 py-3">Administrator</th>
+          <th className="px-5 py-3">Coverage</th><th className="px-5 py-3">Account</th><th className="px-5 py-3">Created</th>
+        </tr></thead>
+        <tbody>{clients.map(client => <tr key={client.id} className="border-t border-slate-100 text-slate-700">
+          <td className="px-5 py-3 font-medium">{client.clientName}</td>
+          <td className="px-5 py-3">{client.displayName}<div className="text-xs text-slate-500">{client.username} · {client.email}</div></td>
+          <td className="px-5 py-3">{client.coverageLabel}<div className="text-xs text-slate-500">{labels[client.coverageKind]}</div></td>
+          <td className="px-5 py-3">
+            {client.accountStatus !== 'invited' ? <span className="text-xs font-semibold text-emerald-700">Active</span> : <div className="space-y-2">
+              <div className={`text-xs font-semibold ${client.invitation?.status === 'failed' ? 'text-amber-700' : 'text-slate-600'}`}>
+                {client.invitation?.status === 'sent' ? 'Invitation sent · Awaiting activation' : client.invitation?.status === 'failed' ? 'Email failed · Awaiting activation' : client.invitation?.status === 'expired' ? 'Invitation expired' : 'Invitation pending'}
+              </div>
+              <button type="button" disabled={Boolean(resending) || !options?.emailInvitationsAvailable} onClick={() => void resend(client.id)} className="text-xs font-semibold text-blue-700 underline disabled:opacity-50">
+                {resending === client.id ? 'Sending…' : 'Resend invitation'}
+              </button>
+            </div>}
+          </td>
+          <td className="px-5 py-3">{new Date(client.createdAt).toLocaleDateString()}</td>
+        </tr>)}</tbody>
+      </table></div>}
     </section>
   </div>
 }

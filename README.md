@@ -127,11 +127,19 @@ accounts remain limited to their assigned areas; party-list accounts use
 national geography with their assigned organizations and election year. Party-list
 options currently come from the 2025 election dataset.
 
-Set an initial password of at least 12 characters (maximum 72 UTF-8 bytes),
-confirm it, and share it through your agreed secure channel. Passwords are
-hashed on the server and are not returned by the onboarding API. Creating a
-client does not send an email invitation. Dashboard sentiment retains its
-existing simulation/source behavior; onboarding configures accounts and coverage.
+When SMTP delivery is configured, **Email invitation** is the default setup
+method. The client receives a one-time activation link valid for 72 hours and
+sets their own password. Invited accounts cannot sign in until activation.
+The Clients table shows delivery and activation status and offers **Resend
+invitation**; resending invalidates the previous link and has a one-minute
+cooldown. If SMTP delivery fails, the client remains pending and the UI reports
+the failure rather than claiming the invitation was sent.
+
+**Manual setup** remains available. Set an initial password of at least 12
+characters (maximum 72 UTF-8 bytes), confirm it, and share it through your agreed
+secure channel. Passwords are hashed on the server and are never emailed or
+returned by the onboarding API. Dashboard sentiment retains its existing
+simulation/source behavior; onboarding configures accounts and coverage.
 Combined dashboards currently aggregate per-selection simulations, with weighted
 sentiment percentages. They do not claim a live combined source feed or a
 deduplicated contributor count. Combined geographic maps use the existing
@@ -148,6 +156,43 @@ npm run db:migrate
 full persistence/login test, set `CLIENTS_TEST_DATABASE_URL` to a PostgreSQL
 database whose user can create schemas. The test creates and removes a unique
 temporary schema and does not alter existing client tables.
+
+### Invitation email configuration
+
+Set these values in `backend/.env` using your chosen SMTP provider, then restart
+the API container. `PUBLIC_APP_URL` is the browser-facing application origin,
+not the API address. Use HTTPS except for localhost development.
+
+```dotenv
+PUBLIC_APP_URL=https://your-votes-domain.example
+EMAIL_FROM=invitations@your-domain.example
+SMTP_HOST=smtp.your-provider.example
+SMTP_PORT=587
+SMTP_SECURE=false
+SMTP_REQUIRE_TLS=true
+SMTP_USER=your-smtp-username
+SMTP_PASSWORD=your-smtp-password
+```
+
+For implicit TLS on port 465, set `SMTP_SECURE=true`. See the
+[Nodemailer SMTP documentation](https://nodemailer.com/smtp) for provider
+connection options. The sender must be permitted by your provider. SMTP
+acceptance is recorded as sent; inbox placement and later bounces depend on
+the provider. The app does not currently process delivery webhooks.
+
+Without valid mail configuration, email invitations are disabled and manual
+setup remains usable. Activation credentials are stored only as digests;
+invitation URLs carry the token in the fragment and acceptance uses a POST
+body, keeping it out of server request URLs. Acceptance is atomic and a
+successful link cannot be reused.
+
+`npm run test:invitations` tests configuration, validation and public endpoints.
+With `CLIENTS_TEST_DATABASE_URL` configured, it also exercises creation,
+delivery, expiry, resending, concurrent acceptance, and SMTP failure against a
+local fake SMTP server and a temporary PostgreSQL schema. No external emails
+are sent by the test suite.
+
+### Start the local API
 
 After creating `backend/.env`, build and start the API:
 

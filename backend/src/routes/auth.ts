@@ -1,8 +1,10 @@
 import { Router } from 'express'
 import { parseBearerToken } from '../middleware/auth'
 import { createWebSession, getWebSession, revokeWebSession, WebAuthenticationError } from '../services/webSessions.service'
+import invitationsRouter from './invitations'
 
 const router = Router()
+router.use('/invitations', invitationsRouter)
 router.use((_request, response, next) => {
   response.setHeader('Cache-Control', 'no-store')
   next()

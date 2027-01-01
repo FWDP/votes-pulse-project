@@ -34,6 +34,7 @@ const ExportsPage = lazy(() => import('./pages/admin/ExportsPage'))
 const RolesPage = lazy(() => import('./pages/admin/RolesPage'))
 const SuperadminsPage = lazy(() => import('./pages/admin/SuperadminsPage'))
 const ClientsPage = lazy(() => import('./pages/admin/ClientsPage'))
+const AcceptInvitationPage = lazy(() => import('./pages/AcceptInvitationPage'))
 
 function RouteLoader() {
   return (
@@ -67,6 +68,7 @@ export default function App() {
     <Routes>
       <Route path="/" element={<Navigate to="/login" replace />} />
       <Route path="login" element={<LoginPage />} />
+      <Route path="accept-invitation" element={<LazyRoute><AcceptInvitationPage /></LazyRoute>} />
       <Route path="login/votes" element={<Navigate to="/login" replace />} />
       <Route path="votes/admin" element={<RequireAuth admin><AdminLayout /></RequireAuth>}>
         <Route path="roles" element={<LazyRoute><RolesPage /></LazyRoute>} />

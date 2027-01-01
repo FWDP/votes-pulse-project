@@ -23,7 +23,7 @@ test('onboards all coverage types, authenticates client workspaces, and rolls ba
     process.env.NODE_ENV = 'production'
     const db = await import('../src/db')
     closeDatabase = db.close
-    for (const file of ['001_init.sql', '002_add_password.sql', '013_web_auth.sql', '014_client_onboarding.sql', '015_client_multi_coverage.sql']) {
+    for (const file of ['001_init.sql', '002_add_password.sql', '013_web_auth.sql', '014_client_onboarding.sql', '015_client_multi_coverage.sql', '016_client_invitations.sql']) {
       if (file === '015_client_multi_coverage.sql') {
         await db.query(`INSERT INTO users (id,username,email,status,coverage_scope,coverage_code,coverage_value,home_location)
           VALUES ('legacy-user','legacy-user','legacy@example.test','active','locality','1380900000','Navotas','Navotas')`)

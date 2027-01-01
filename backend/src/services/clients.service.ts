@@ -6,6 +6,8 @@ import { dbEnabled, query, runDatabaseTransaction } from '../db'
 import { DEFAULT_ELECTION_YEAR, getPartyList, listPartyLists } from './elections.service'
 import type { PSGCDataset } from '../types/elections'
 import type { ClientCoverageOptions, ClientOnboardingInput, ClientSummary, CoverageAssignment } from '../../../shared/clients'
+import { emailInvitationsAvailable } from './invitationEmail.service'
+import { deliverInvitation, prepareInvitation } from './invitations.service'
 
 export class ClientOnboardingError extends Error {
   constructor(message: string, readonly status = 400) { super(message) }
@@ -18,6 +20,7 @@ const units = new Map(reference.data.map(unit => [unit.code, unit]))
 
 export function getClientCoverageOptions(): ClientCoverageOptions {
   return {
+    emailInvitationsAvailable: emailInvitationsAvailable(),
     geographyDate: reference.metadata.datasetDate,
     regions: reference.data.filter(unit => unit.type === 'region')
       .map(unit => ({ code: unit.code, name: unit.name })),
@@ -47,12 +50,15 @@ export function validateClientOnboarding(value: unknown) {
   const displayName = text('displayName', 160)
   const email = text('email', 254).toLowerCase()
   const username = text('username', 160).toLowerCase()
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new ClientOnboardingError('Enter a valid contact email.')
+  if (!/^[^\s@<>,;:"\\]+@[^\s@<>,;:"\\]+\.[^\s@<>,;:"\\]+$/.test(email)) throw new ClientOnboardingError('Enter a valid contact email.')
   if (!/^[a-z0-9][a-z0-9._-]{2,159}$/.test(username)) throw new ClientOnboardingError('Username must be 3–160 letters, numbers, dots, underscores or hyphens.')
-  if (typeof input.password !== 'string' || input.password.length < 12 || Buffer.byteLength(input.password, 'utf8') > 72) {
+  if (input.sendInvitation !== undefined && typeof input.sendInvitation !== 'boolean') throw new ClientOnboardingError('Invalid invitation delivery choice.')
+  const sendInvitation = input.sendInvitation === true
+  if (sendInvitation && input.password !== undefined) throw new ClientOnboardingError('Invited clients set their own password; do not supply an initial password.')
+  if (!sendInvitation && (typeof input.password !== 'string' || input.password.length < 12 || Buffer.byteLength(input.password, 'utf8') > 72)) {
     throw new ClientOnboardingError('Initial password must contain at least 12 characters and at most 72 UTF-8 bytes.')
   }
-  const common = { clientName, displayName, email, username, password: input.password, coverageKind: input.coverageKind }
+  const common = { clientName, displayName, email, username, password: input.password, sendInvitation, coverageKind: input.coverageKind }
   const coverageLabel = (assignments: CoverageAssignment[]) => assignments.length === 1 ? assignments[0].label
     : `${assignments.length} assigned ${input.coverageKind === 'region' ? 'regions' : input.coverageKind === 'locality' ? 'cities / municipalities' : 'party-list organizations'}`
   const selectionIds = (multiple: unknown, single: unknown): string[] => {
@@ -111,12 +117,21 @@ const summary = (row: Record<string, any>): ClientSummary => ({
   email: row.email, username: row.username, coverageKind: row.coverage_kind,
   coverageLabel: row.coverage_value, createdAt: new Date(row.created_at).toISOString(),
   coverageAssignments: row.coverage_assignments,
+  accountStatus: row.account_status,
+  ...(row.invitation_expires_at && { invitation: {
+    status: row.account_status === 'active' ? 'accepted' : new Date(row.invitation_expires_at).getTime() < Date.now() ? 'expired' : row.invitation_delivery_status,
+    expiresAt: new Date(row.invitation_expires_at).toISOString(),
+    ...(row.invitation_sent_at && { sentAt: new Date(row.invitation_sent_at).toISOString() }),
+  } }),
 })
 
 export async function listClients(): Promise<ClientSummary[]> {
   if (!dbEnabled) throw new ClientOnboardingError('Client onboarding requires a configured database.', 503)
-  const { rows } = await query(`SELECT c.*, t.name AS client_name, u.display_name, u.email, u.username, u.coverage_value, u.coverage_assignments
+  const { rows } = await query(`SELECT c.*, t.name AS client_name, u.display_name, u.email, u.username, u.coverage_value, u.coverage_assignments,
+      u.status AS account_status, i.expires_at AS invitation_expires_at, i.delivery_status AS invitation_delivery_status, i.sent_at AS invitation_sent_at
     FROM clients c JOIN tenants t ON t.id = c.tenant_id JOIN users u ON u.id = c.user_id
+    LEFT JOIN LATERAL (SELECT expires_at, delivery_status, sent_at FROM client_invitations
+      WHERE client_id=c.id ORDER BY created_at DESC, id DESC LIMIT 1) i ON true
     ORDER BY c.created_at DESC, c.id`)
   return rows.map(summary)
 }
@@ -124,18 +139,19 @@ export async function listClients(): Promise<ClientSummary[]> {
 export async function createClient(value: unknown, createdBy: string): Promise<ClientSummary> {
   const input = validateClientOnboarding(value)
   if (!dbEnabled) throw new ClientOnboardingError('Client onboarding requires a configured database.', 503)
-  const passwordHash = await bcrypt.hash(input.password, 12)
+  if (input.sendInvitation && !emailInvitationsAvailable()) throw new ClientOnboardingError('Email invitations are not configured. Choose manual setup or configure email delivery first.', 503)
+  const passwordHash = input.sendInvitation ? null : await bcrypt.hash(input.password!, 12)
   const id = randomUUID()
   const tenantId = `tenant-${id}`, workspaceId = `workspace-${id}`, userId = `user-${id}`
   const slug = `client-${id}`
   try {
-    return await runDatabaseTransaction(async client => {
+    const prepared = await runDatabaseTransaction(async client => {
       await client.query('INSERT INTO tenants (id, slug, name, status) VALUES ($1, $2, $3, $4)', [tenantId, slug, input.clientName, 'active'])
       await client.query(`INSERT INTO users (id, username, email, display_name, status, password_hash,
         license_tier, home_location, coverage_scope, coverage_value, coverage_code, province_code, region_code, party_list_id, election_year, coverage_assignments)
-        VALUES ($1,$2,$3,$4,'active',$5,$6,$7,$8,$7,$9,$10,$11,$12,$13,$14)`,
+        VALUES ($1,$2,$3,$4,$15,$5,$6,$7,$8,$7,$9,$10,$11,$12,$13,$14)`,
       [userId, input.username, input.email, input.displayName, passwordHash, input.licenseTier,
-        input.coverageLabel, input.coverageScope, input.coverageCode, input.provinceCode, input.regionCode, input.partyListId, input.electionYear, JSON.stringify(input.coverageAssignments)])
+        input.coverageLabel, input.coverageScope, input.coverageCode, input.provinceCode, input.regionCode, input.partyListId, input.electionYear, JSON.stringify(input.coverageAssignments), input.sendInvitation ? 'invited' : 'active'])
       await client.query('INSERT INTO workspaces (id, tenant_id, slug, name, product) VALUES ($1,$2,$3,$4,$5)',
         [workspaceId, tenantId, 'sentiment', `${input.clientName} workspace`, 'votes'])
       // Client administrators cannot provision other tenants or become platform superadmins.
@@ -143,14 +159,19 @@ export async function createClient(value: unknown, createdBy: string): Promise<C
         VALUES ($1,$2,$3,'administrator','active',$4)`, [`membership-${id}`, tenantId, userId, JSON.stringify([workspaceId])])
       const { rows } = await client.query(`INSERT INTO clients (id, tenant_id, workspace_id, user_id, coverage_kind, created_by)
         VALUES ($1,$2,$3,$4,$5,$6) RETURNING created_at`, [id, tenantId, workspaceId, userId, input.coverageKind, createdBy])
-      return {
+      const invitation = input.sendInvitation ? await prepareInvitation(client, id, userId, createdBy) : undefined
+      const result: ClientSummary = {
         id, clientName: input.clientName, tenantId, workspaceId, userId,
         displayName: input.displayName, email: input.email, username: input.username,
         coverageKind: input.coverageKind, coverageLabel: input.coverageLabel,
         coverageAssignments: input.coverageAssignments,
         createdAt: new Date(rows[0].created_at).toISOString(),
+        accountStatus: input.sendInvitation ? 'invited' : 'active',
       }
+      return { result, invitation }
     })
+    if (prepared.invitation) prepared.result.invitation = await deliverInvitation(prepared.invitation, prepared.result)
+    return prepared.result
   } catch (error) {
     if ((error as { code?: string }).code === '23505') throw new ClientOnboardingError('That username or email is already in use.', 409)
     throw error

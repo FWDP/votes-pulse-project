@@ -2,6 +2,7 @@ import { Router } from 'express'
 import { parseBearerToken } from '../middleware/auth'
 import { getWebSession } from '../services/webSessions.service'
 import { ClientOnboardingError, createClient, getClientCoverageOptions, listClients } from '../services/clients.service'
+import { InvitationError, resendClientInvitation } from '../services/invitations.service'
 
 const router = Router()
 
@@ -34,6 +35,17 @@ router.post('/', async (request, response) => {
   catch (error) {
     return response.status(error instanceof ClientOnboardingError ? error.status : 503)
       .json({ error: error instanceof ClientOnboardingError ? error.message : 'Unable to create client. Check database migrations and try again.' })
+  }
+})
+
+router.post('/:clientId/invitation', async (request, response) => {
+  try {
+    const invitation = await resendClientInvitation(String(request.params.clientId), response.locals.superadminId)
+    return response.json(invitation)
+  } catch (error) {
+    if (error instanceof InvitationError && error.status === 429) response.setHeader('Retry-After', '60')
+    return response.status(error instanceof InvitationError ? error.status : 503)
+      .json({ error: error instanceof InvitationError ? error.message : 'Unable to resend the invitation. Please try again.' })
   }
 })
 
