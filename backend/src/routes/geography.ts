@@ -6,6 +6,7 @@ import {
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import type { PSGCDataset } from '../types/elections'
+import { getNCRBoundaryData } from '../services/ncrBoundaries.service'
 
 const router = Router()
 
@@ -393,6 +394,16 @@ const getUpstreamPSGCData = async (
         }
 
         const normalizedPayload = payload as PSAResponse
+        const records = extractPSGCData(normalizedPayload)
+        if (
+            records.some(record =>
+                !record || typeof record.area_name !== 'string' ||
+                typeof record.geographic_level !== 'string',
+            ) ||
+            (records.length === 0 && normalizedPayload.count !== 0)
+        ) {
+            throw new PSARequestError('PSA PSGC returned an invalid geography response')
+        }
 
         psaResponseCache.set(cacheKey, {
             expiresAt: Date.now() + PSA_CACHE_TTL_MS,
@@ -605,6 +616,9 @@ const getBoundaryData = async (
         locality?: string
     },
 ): Promise<GeoJsonFeatureCollection> => {
+    const ncrBoundaries = getNCRBoundaryData({ region, district, locality })
+    if (ncrBoundaries) return ncrBoundaries
+
     const url = region
         ? new URL(
             `${BOUNDARY_SERVICE_BASE_URL}/MunicipalPopMF/MapServer/2/query`,
@@ -958,24 +972,29 @@ router.get(
         }
 
         try {
-            const records = await getAllPSGCRecords(
-                'all',
+            const upstreamRecords = await getAllPSGCRecords(
+                'municipalities',
                 { reg },
             )
-            const selectedProvince =
-                typeof prv === 'string'
-                    ? records.find(
-                        record =>
-                            isProvince(record) &&
-                            String(record.prv) === prv,
-                    )
-                    : undefined
-            const localityRecords = selectedProvince
+            // PSA's municipalities endpoint can omit cities and include Manila
+            // submunicipalities. Complete the selector from our reference while
+            // retaining upstream values for codes the API actually supplies.
+            const referenceRecords = extractPSGCData(getLocalPSGCData(
+                'municipalities', { reg, page_size: '10000' },
+            ))
+            const recordsByCode = new Map(
+                referenceRecords.map(record => [record.code, record]),
+            )
+            for (const record of upstreamRecords.filter(isMunicipalityOrCity)) {
+                const code = toMunicipalityResponse(record).code
+                if (code) recordsByCode.set(code, record)
+            }
+            const records = [...recordsByCode.values()]
+            const localityRecords = typeof prv === 'string'
                 ? records.filter(
                     record =>
                         isMunicipalityOrCity(record) &&
-                        record.prv ===
-                            selectedProvince.prv,
+                        Number(record.prv) === Number(prv),
                 )
                 : records.filter(isMunicipalityOrCity)
             const data = localityRecords

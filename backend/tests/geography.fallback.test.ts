@@ -9,9 +9,15 @@ test('PSA failure preserves regions and dependent geography selectors', async ()
     const originalAlias = process.env.PSA_PSGC_API_TOKEN
     process.env.PSA_PSGC_TOKEN = 'test-token'
     let upstreamRequests = 0
-    globalThis.fetch = async () => {
+    globalThis.fetch = async input => {
         upstreamRequests += 1
-        throw new TypeError('Simulated PSA outage')
+        const url = new URL(String(input))
+        assert.ok(url.pathname.endsWith('/municipalities'), 'city loading must not fetch barangays through /all')
+        // A successful HTTP status with malformed data used to bypass fallback
+        // and fail later when the route tried to filter geographic_level.
+        return new Response(JSON.stringify({ results: [{ area_name: 'Manila' }] }), {
+            status: 200, headers: { 'Content-Type': 'application/json' },
+        })
     }
     const app = express()
     app.use('/api/geography', geographyRouter)
@@ -25,6 +31,9 @@ test('PSA failure preserves regions and dependent geography selectors', async ()
             assert.equal(response.status, 200)
             return (await response.json()).data as { code: string; reg: number; prv: number }[]
         }
+        const ncrLocalities = await get('municipalities?reg=13')
+        assert.equal(ncrLocalities.length, 17)
+        assert.ok(ncrLocalities.some(unit => unit.code === '1380600000'))
         const regions = await get('regions')
         assert.ok(regions.length >= 17)
         assert.ok(regions.some(unit => unit.code === '1300000000'))
@@ -40,8 +49,7 @@ test('PSA failure preserves regions and dependent geography selectors', async ()
 
         const allLocalities = await get('municipalities?reg=4')
         assert.equal(allLocalities.find(unit => unit.code === '0431200000')?.prv, 0)
-        const ncrLocalities = await get('municipalities?reg=13')
-        assert.equal(ncrLocalities.length, 17)
+        assert.deepEqual(await get('municipalities?reg=4&prv=99999'), [])
         assert.equal(upstreamRequests, 1, 'retry cooldown avoids repeated failed upstream calls')
     } finally {
         globalThis.fetch = originalFetch

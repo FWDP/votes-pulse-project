@@ -6,6 +6,16 @@ elections.
 
 ## Sources
 
+- `reference/ncr-locality-boundaries.geojson` — all 16 NCR cities and Pateros,
+  bundled from the `highly_urbanized_cities.geojson` and `municipalities.geojson`
+  assets in [boundary repository release v2026.4.13.0](https://github.com/bendlikeabamboo/barangay-boundaries-repository/releases/tag/v2026.4.13.0).
+  These use NAMRIA geometry dated November 6, 2023 and PSGC matching dated
+  October 24, 2023; they do not certify subsequent administrative changes.
+  Original attributes and source URLs are retained. The accompanying
+  `reference/ncr-locality-boundaries.LICENSE` contains the MIT license.
+  NCR administrative maps use this local snapshot so GeoRisk authentication
+  changes cannot prevent rendering. Statistical districts select their member
+  localities using `shared/ncrDistricts.ts`; legislative geometry is separate.
 - `LIST-CITIES-MUN-LEGDIST-2025.xls` — cities and municipalities grouped by
   legislative district.
 - `2025 ELECTED PARTY LIST.pdf` — proclaimed party-list organizations,

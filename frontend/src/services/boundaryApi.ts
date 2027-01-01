@@ -132,7 +132,9 @@ export const getBoundaryGeoJson = async (
                     headers: {
                         Accept: 'application/geo+json, application/json',
                     },
-                    signal,
+                    // Each subscriber cancels its own wait below. Keeping the
+                    // shared fetch alive prevents one unmount from aborting
+                    // another map's request (including StrictMode remounts).
                 },
             )
 
