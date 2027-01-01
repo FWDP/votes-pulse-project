@@ -9,7 +9,7 @@ function emailConfiguration() {
   if (!host || !from || !appUrl) throw new InvitationEmailConfigurationError('Configure SMTP_HOST, EMAIL_FROM and PUBLIC_APP_URL to enable invitations.')
   if (!/^[^\s@<>,;:"\\]+@[^\s@<>,;:"\\]+\.[^\s@<>,;:"\\]+$/.test(from)) throw new InvitationEmailConfigurationError('EMAIL_FROM must be a sender email address.')
   const url = new URL(appUrl)
-  const localUrl = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
+  const localUrl = ['localhost', '127.0.0.1', '[::1]', 'votes-pulse.local', 'votes-pulse.localhost', 'votes.local'].includes(url.hostname)
   if ((url.protocol !== 'https:' && !(url.protocol === 'http:' && localUrl)) || url.username || url.password || url.search || url.hash || url.pathname !== '/') {
     throw new InvitationEmailConfigurationError('PUBLIC_APP_URL must use HTTPS, except for local development.')
   }

@@ -22,6 +22,12 @@ Use the real browser-facing app URL and your verified sender address. `EMAIL_FRO
 accepts an email address only; the app adds the display name `VOTES`. Do not put
 the key in frontend `VITE_*` settings, commit it, or share it in chat.
 
+For local testing, `PUBLIC_APP_URL=http://votes-pulse.local` is supported, as are
+`http://votes-pulse.localhost`, `http://votes.local`, localhost and loopback IPs.
+Map the project's local hostname to loopback on the computer opening the link.
+Local invitation links work only where that local app is reachable; use the
+public HTTPS app URL for real client onboarding. Other HTTP domains are rejected.
+
 Recreate the API container to load the changed environment:
 
 ```sh

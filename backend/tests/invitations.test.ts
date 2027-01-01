@@ -20,6 +20,15 @@ test('email configuration fails closed and activation links use a fragment on th
     assert.equal(url.pathname, '/accept-invitation')
     assert.equal(url.search, '')
     assert.equal(url.hash, '#token=test-token')
+    for (const origin of ['http://localhost:5173', 'http://127.0.0.1:5173', 'http://votes-pulse.local', 'http://votes-pulse.localhost', 'http://votes.local']) {
+      process.env.PUBLIC_APP_URL = origin
+      assert.equal(emailInvitationsAvailable(), true)
+      assert.equal(new URL(invitationUrl('test-token')).origin, origin)
+    }
+    for (const origin of ['http://votes-pulse.local.example.test', 'http://unrelated.local', 'http://remote.example.test']) {
+      process.env.PUBLIC_APP_URL = origin
+      assert.equal(emailInvitationsAvailable(), false)
+    }
     process.env.PUBLIC_APP_URL = 'http://remote.example.test'
     assert.equal(emailInvitationsAvailable(), false)
     process.env.PUBLIC_APP_URL = 'https://votes.example.test'
