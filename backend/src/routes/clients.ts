@@ -1,7 +1,7 @@
 import { Router } from 'express'
 import { parseBearerToken } from '../middleware/auth'
 import { getWebSession } from '../services/webSessions.service'
-import { ClientOnboardingError, createClient, getClientCoverageOptions, listClients } from '../services/clients.service'
+import { ClientOnboardingError, createClient, getClientCoverageOptions, listClients, updateClientCoverage, updateClientStatus } from '../services/clients.service'
 import { InvitationError, resendClientInvitation } from '../services/invitations.service'
 
 const router = Router()
@@ -14,7 +14,7 @@ router.use(async (request, response, next) => {
   try {
     const session = await getWebSession(token)
     if (!session) return response.status(401).json({ error: 'Sign in to continue.' })
-    if (!session.user.isSuperadmin) return response.status(403).json({ error: 'Only superadmins can onboard clients.' })
+    if (!session.user.isSuperadmin) return response.status(403).json({ error: 'Only superadmins can manage clients.' })
     response.locals.superadminId = session.user.id
     next()
   } catch {
@@ -48,5 +48,15 @@ router.post('/:clientId/invitation', async (request, response) => {
       .json({ error: error instanceof InvitationError ? error.message : 'Unable to resend the invitation. Please try again.' })
   }
 })
+
+for (const [path, update] of [['coverage', updateClientCoverage], ['status', updateClientStatus]] as const) {
+  router.patch(`/:clientId/${path}`, async (request, response) => {
+    try { return response.json(await update(String(request.params.clientId), request.body)) }
+    catch (error) {
+      return response.status(error instanceof ClientOnboardingError ? error.status : 503)
+        .json({ error: error instanceof ClientOnboardingError ? error.message : 'Unable to update this client. Please try again.' })
+    }
+  })
+}
 
 export default router

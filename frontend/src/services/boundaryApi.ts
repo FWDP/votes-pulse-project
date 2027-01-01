@@ -76,6 +76,8 @@ export const getBoundaryGeoJson = async (
     signal?: AbortSignal,
 ): Promise<BoundaryFeatureCollection> => {
     const params = new URLSearchParams()
+    // Invalidate cached outlines from the historical 17-region dataset.
+    params.set('boundaryVersion', 'psgc-2025-nir-v1')
 
     if (geography.coverage && geography.coverage.kind !== 'party-list') {
         params.set('coverageKind', geography.coverage.kind)

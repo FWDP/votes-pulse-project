@@ -72,17 +72,21 @@ test('onboards all coverage types, authenticates client workspaces, and rolls ba
       { coverageKind: 'party-list', partyListIds: getClientCoverageOptions().partyLists.slice(0, 2).map(item => item.id), electionYear: party.electionYear },
     ]
     const tenantIds = new Set<string>()
+    const createdClients: { id: string; userId: string; username: string; tenantId: string; workspaceId: string; coverageAssignments: { id: string }[] }[] = []
+    const issuedTokens: string[] = []
     for (const [index, coverage] of inputs.entries()) {
       const input = { clientName: `Client ${index}`, displayName: `Admin ${index}`, email: `client${index}@example.test`, username: `client${index}`, password, ...coverage, isSuperadmin: true }
       const response = await fetch(url, { method: 'POST', headers, body: JSON.stringify(input) })
       assert.equal(response.status, 201)
       const client = await response.json()
+      createdClients.push(client)
       assert.equal(client.username, input.username)
       assert.equal(client.coverageAssignments.length, 2)
       assert.equal('password' in client, false)
       assert.equal('passwordHash' in client, false)
       tenantIds.add(client.tenantId)
       const session = await createWebSession(input.username.toUpperCase(), password)
+      issuedTokens.push(session.token)
       assert.equal(session.user.isSuperadmin, false)
       assert.equal(session.user.coverageScope, coverage.coverageKind)
       assert.deepEqual(session.user.coverageAssignments, client.coverageAssignments)
@@ -137,6 +141,60 @@ test('onboards all coverage types, authenticates client workspaces, and rolls ba
     assert.ok(sessions.length > 0)
     assert.ok(sessions.every((session: { id?: string; token?: string }) => session.id && !session.token))
     assert.ok(!JSON.stringify(sessions).includes(admin.token))
+    const target = createdClients[0]
+    const patch = (id: string, section: string, body: unknown, bearer = admin.token) => fetch(`${url}/${id}/${section}`, {
+      method: 'PATCH', headers: { ...headers, authorization: `Bearer ${bearer}` }, body: JSON.stringify(body),
+    })
+    const selections = [
+      { coverageKind: 'locality', coverageCodes: ['1830200000', '1381300000'] },
+      { coverageKind: 'party-list', partyListIds: getClientCoverageOptions().partyLists.slice(0, 2).map(item => item.id), electionYear: 2025 },
+      { coverageKind: 'region', coverageCodes: ['1800000000', '0700000000'] },
+    ]
+    assert.equal((await patch(target.id, 'coverage', selections[0], issuedTokens[1])).status, 403)
+    assert.equal((await patch(target.id, 'status', { status: 'inactive' }, issuedTokens[1])).status, 403)
+    assert.equal((await patch('unknown-client', 'coverage', selections[0])).status, 404)
+    assert.equal((await patch('unknown-client', 'status', { status: 'inactive' })).status, 404)
+    assert.equal((await patch(target.id, 'coverage', { coverageKind: 'region', coverageCodes: ['1381300000'] })).status, 400)
+    assert.equal((await patch(target.id, 'status', { status: 'deleted' })).status, 400)
+    assert.ok(await getWebSession(issuedTokens[0]), 'failed edits do not revoke valid sessions')
+    const beforeEdit = await db.query('SELECT username,email,password_hash FROM users WHERE id=$1', [target.userId])
+    let previousToken = issuedTokens[0]
+    for (const selection of selections) {
+      const edited = await patch(target.id, 'coverage', { ...selection, isSuperadmin: true, role: 'superadmin', username: 'forged', password: 'forged' })
+      assert.equal(edited.status, 200)
+      const updated = await edited.json()
+      assert.equal(updated.id, target.id); assert.equal(updated.tenantId, target.tenantId); assert.equal(updated.workspaceId, target.workspaceId)
+      assert.equal(updated.coverageKind, selection.coverageKind); assert.equal(updated.coverageAssignments.length, 2)
+      assert.equal(await getWebSession(previousToken), null)
+      const next = await createWebSession(target.username, password)
+      assert.equal(next.user.coverageScope, selection.coverageKind)
+      assert.deepEqual(next.user.coverageAssignments, updated.coverageAssignments)
+      assert.equal(next.user.isSuperadmin, false)
+      if (selection.coverageKind === 'party-list') {
+        assert.equal(next.user.regionCode, undefined); assert.equal(next.user.coverageCode, undefined)
+        assert.equal(next.user.partyListId, selection.partyListIds![0])
+      } else {
+        assert.equal(next.user.partyListId, undefined); assert.equal(next.user.electionYear, undefined)
+      }
+      previousToken = next.token
+    }
+    assert.deepEqual((await db.query('SELECT username,email,password_hash FROM users WHERE id=$1', [target.userId])).rows, beforeEdit.rows)
+    assert.ok(await getWebSession(issuedTokens[1]), 'other clients retain access')
+    const mobile = await createMobileSession('client0@example.test', password)
+    assert.equal((await patch(target.id, 'status', { status: 'inactive' })).status, 200)
+    assert.equal(await getWebSession(previousToken), null)
+    assert.equal((await fetch(`http://127.0.0.1:${address.port}/probe`, { headers: { authorization: `Bearer ${mobile.token}` } })).status, 401)
+    await assert.rejects(createWebSession(target.username, password))
+    await assert.rejects(createMobileSession('client0@example.test', password))
+    const inactive = (await (await fetch(url, { headers })).json()).data.find((client: { id: string }) => client.id === target.id)
+    assert.equal(inactive.accountStatus, 'inactive')
+    assert.ok(await getWebSession(issuedTokens[1]))
+    const reactivated = await patch(target.id, 'status', { status: 'active' })
+    assert.equal(reactivated.status, 200); assert.equal((await reactivated.json()).accountStatus, 'active')
+    assert.equal(await getWebSession(previousToken), null, 'reactivation does not resurrect revoked sessions')
+    const restored = await createWebSession(target.username, password)
+    assert.equal(restored.user.coverageScope, 'region')
+    assert.deepEqual(restored.user.coverageAssignments?.map(area => area.id), ['1800000000', '0700000000'])
     await assert.rejects(createWebSession('client0', 'incorrect-password'))
   } finally {
     if (server) await new Promise<void>((resolve, reject) => server!.close(error => error ? reject(error) : resolve()))

@@ -5,7 +5,7 @@ import express from 'express'
 process.env.DATABASE_URL = ''
 process.env.NODE_ENV = 'test'
 process.env.WEB_DEV_PASSWORD = 'test-client-admin-password'
-const { getClientCoverageOptions, validateClientOnboarding } = await import('../src/services/clients.service')
+const { getClientCoverageOptions, validateClientOnboarding, validateClientCoverage } = await import('../src/services/clients.service')
 const { createWebSession } = await import('../src/services/webSessions.service')
 const { default: router } = await import('../src/routes/clients')
 const { default: adminRouter } = await import('../src/routes/admin')
@@ -65,6 +65,16 @@ test('validates and deduplicates multiple assignments across regions and party-l
   assert.deepEqual(party.coverageAssignments.map(area => area.id), partyListIds)
 })
 
+test('coverage edits validate selections independently of identity and never accept privilege fields', () => {
+  const coverage = validateClientCoverage({ coverageKind: 'region', coverageCodes: ['1800000000', '0600000000', '1800000000'], isSuperadmin: true, username: 'forged' })
+  assert.equal(coverage.coverageAssignments.length, 2)
+  assert.equal('isSuperadmin' in coverage, false)
+  assert.equal('username' in coverage, false)
+  for (const value of [null, [], {}, { coverageKind: 'region', coverageCodes: [] }, { coverageKind: 'region', coverageCodes: ['1381300000'] }, { coverageKind: 'party-list', electionYear: 2025, partyListIds: ['unknown'] }]) {
+    assert.throws(() => validateClientCoverage(value))
+  }
+})
+
 test('onboarding API requires a real superadmin browser session even in development', async () => {
   const app = express(); app.use(express.json()); app.use('/clients', router); app.use('/admin', adminRouter); app.use('/dashboard', dashboardRouter)
   const server = app.listen(0, '127.0.0.1')
@@ -80,6 +90,10 @@ test('onboarding API requires a real superadmin browser session even in developm
     const member = await createWebSession('marilao', process.env.WEB_DEV_PASSWORD!)
     const admin = await createWebSession('superadmin', process.env.WEB_DEV_PASSWORD!)
     const memberHeaders = { authorization: `Bearer ${member.token}`, 'content-type': 'application/json' }
+    for (const path of ['/test-client/status', '/test-client/coverage']) {
+      assert.equal((await fetch(url + path, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: '{}' })).status, 401)
+      assert.equal((await fetch(url + path, { method: 'PATCH', headers: memberHeaders, body: '{}' })).status, 403)
+    }
     assert.equal((await fetch(`http://127.0.0.1:${address.port}/admin/sessions`, { headers: memberHeaders })).status, 403)
     for (const method of ['GET', 'POST']) {
       assert.equal((await fetch(url, { method, headers: memberHeaders, ...(method === 'POST' ? { body: JSON.stringify({ isSuperadmin: true }) } : {}) })).status, 403)
@@ -106,5 +120,7 @@ test('onboarding API requires a real superadmin browser session even in developm
     assert.equal(options.headers.get('cache-control'), 'no-store')
     assert.equal((await fetch(url, { headers })).status, 503, 'no fake success without persistence')
     assert.equal((await fetch(url, { method: 'POST', headers, body: JSON.stringify({ ...base, coverageKind: 'region', coverageCode: '0300000000' }) })).status, 503)
+    assert.equal((await fetch(url + '/client/status', { method: 'PATCH', headers, body: JSON.stringify({ status: 'inactive' }) })).status, 503)
+    assert.equal((await fetch(url + '/client/coverage', { method: 'PATCH', headers, body: JSON.stringify({ coverageKind: 'region', coverageCodes: ['1800000000'] }) })).status, 503)
   } finally { await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve())) }
 })

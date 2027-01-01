@@ -1,4 +1,4 @@
-import type { ClientCoverageOptions, ClientOnboardingInput, ClientSummary, InvitationDelivery } from '../../../shared/clients'
+import type { ClientCoverageInput, ClientCoverageOptions, ClientOnboardingInput, ClientSummary, InvitationDelivery } from '../../../shared/clients'
 import { getApiUrl } from '../utils/getApiUrl'
 
 async function request<T>(token: string, path = '', options: RequestInit = {}): Promise<T> {
@@ -14,3 +14,5 @@ export const getClientOptions = (token: string, signal?: AbortSignal) => request
 export const getClients = (token: string, signal?: AbortSignal) => request<{ data: ClientSummary[] }>(token, '', { signal })
 export const onboardClient = (token: string, input: ClientOnboardingInput) => request<ClientSummary>(token, '', { method: 'POST', body: JSON.stringify(input) })
 export const resendInvitation = (token: string, clientId: string) => request<InvitationDelivery>(token, `/${encodeURIComponent(clientId)}/invitation`, { method: 'POST' })
+export const updateClientCoverage = (token: string, clientId: string, input: ClientCoverageInput) => request<ClientSummary>(token, `/${encodeURIComponent(clientId)}/coverage`, { method: 'PATCH', body: JSON.stringify(input) })
+export const updateClientStatus = (token: string, clientId: string, status: 'active' | 'inactive') => request<ClientSummary>(token, `/${encodeURIComponent(clientId)}/status`, { method: 'PATCH', body: JSON.stringify({ status }) })

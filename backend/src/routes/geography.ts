@@ -8,6 +8,7 @@ import path from 'node:path'
 import type { PSGCDataset } from '../types/elections'
 import { getNCRBoundaryData } from '../services/ncrBoundaries.service'
 import { getCombinedAdministrativeBoundaries } from '../services/administrativeBoundaries.service'
+import { applyVisayasRegionBoundaries, getNIRBoundaryData } from '../services/visayasBoundaries.service'
 
 const router = Router()
 
@@ -619,6 +620,8 @@ const getBoundaryData = async (
 ): Promise<GeoJsonFeatureCollection> => {
     const ncrBoundaries = getNCRBoundaryData({ region, district, locality })
     if (ncrBoundaries) return ncrBoundaries
+    const nirBoundaries = getNIRBoundaryData({ region, province, locality })
+    if (nirBoundaries) return nirBoundaries
     if (region && (locality || (!province && !district))) {
         return getCombinedAdministrativeBoundaries(locality ? 'locality' : 'region', [locality ?? region])
     }
@@ -704,6 +707,7 @@ const getBoundaryData = async (
         }
 
         const featureCollection = payload as GeoJsonFeatureCollection
+        if (!region) featureCollection.features = applyVisayasRegionBoundaries(featureCollection.features)
 
         boundaryResponseCache.set(cacheKey, {
             expiresAt: Date.now() + BOUNDARY_CACHE_TTL_MS,

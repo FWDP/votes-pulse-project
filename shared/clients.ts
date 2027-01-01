@@ -9,19 +9,22 @@ export interface CoverageAssignment {
   geographicLevel?: string
 }
 
-export interface ClientOnboardingInput {
-  clientName: string
-  displayName: string
-  email: string
-  username: string
-  password?: string
-  sendInvitation?: boolean
+export interface ClientCoverageInput {
   coverageKind: ClientCoverageKind
   coverageCode?: string
   coverageCodes?: string[]
   partyListId?: string
   partyListIds?: string[]
   electionYear?: number
+}
+
+export interface ClientOnboardingInput extends ClientCoverageInput {
+  clientName: string
+  displayName: string
+  email: string
+  username: string
+  password?: string
+  sendInvitation?: boolean
 }
 
 export interface ClientSummary {
@@ -37,7 +40,7 @@ export interface ClientSummary {
   coverageLabel: string
   coverageAssignments: CoverageAssignment[]
   createdAt: string
-  accountStatus?: 'active' | 'invited'
+  accountStatus?: 'active' | 'invited' | 'inactive'
   invitation?: InvitationDelivery
 }
 
@@ -50,7 +53,7 @@ export interface ClientCoverageOptions {
 }
 
 export interface InvitationDelivery {
-  status: 'pending' | 'sent' | 'failed' | 'accepted' | 'expired'
+  status: 'pending' | 'sent' | 'failed' | 'accepted' | 'expired' | 'revoked'
   expiresAt: string
   sentAt?: string
 }

@@ -1,4 +1,5 @@
 import { getNCRBoundaryData } from './ncrBoundaries.service'
+import { applyVisayasRegionBoundaries, getNIRBoundaryData, getVisayasRegionFeatures } from './visayasBoundaries.service'
 
 type SnapshotFeature = {
   type: 'Feature'
@@ -17,9 +18,11 @@ function getSnapshot(name: string): Promise<SnapshotCollection> {
       if (!response.ok) throw new Error(`Public boundary snapshot returned ${response.status}`)
       const data = await response.json() as SnapshotCollection
       if (data.type !== 'FeatureCollection' || !Array.isArray(data.features)) throw new Error('Invalid boundary snapshot')
-      return { ...data, features: data.features.map(feature => ({ ...feature, properties: {
+      const features = name === 'regions' ? applyVisayasRegionBoundaries(data.features) : data.features
+      return { ...data, features: features.map(feature => ({ ...feature, properties: {
         ...feature.properties, psgc_10d: feature.properties.psgc_code,
-        city_name: feature.properties.psgc_name, reg_name: feature.properties.region,
+        city_name: feature.properties.city_name ?? feature.properties.psgc_name,
+        reg_name: feature.properties.reg_name ?? feature.properties.region,
       } })) }
     })().catch(error => { snapshots.delete(name); throw error })
     snapshots.set(name, pending)
@@ -31,16 +34,24 @@ export async function getCombinedAdministrativeBoundaries(kind: 'region' | 'loca
   const selected = new Set(codes)
   const features: SnapshotFeature[] = []
   if (kind === 'region') {
-    const snapshot = await getSnapshot('regions')
-    features.push(...snapshot.features.filter(feature => selected.has(feature.properties.psgc_code ?? '')))
+    const bundled = getVisayasRegionFeatures().filter(feature => selected.has(feature.properties.psgc_code))
+    features.push(...bundled)
+    const remaining = new Set(codes.filter(code => !bundled.some(feature => feature.id === code)))
+    if (remaining.size) {
+      const snapshot = await getSnapshot('regions')
+      features.push(...snapshot.features.filter(feature => remaining.has(feature.properties.psgc_code ?? '')))
+    }
   } else {
     for (const code of codes.filter(code => code.startsWith('13'))) {
       const ncr = getNCRBoundaryData({ region: '1300000000', locality: code })!
       features.push(...ncr.features)
     }
-    if (codes.some(code => !code.startsWith('13'))) {
+    for (const code of codes.filter(code => code.startsWith('18'))) {
+      features.push(...getNIRBoundaryData({ region: '1800000000', locality: code })!.features)
+    }
+    if (codes.some(code => !code.startsWith('13') && !code.startsWith('18'))) {
       const collections = await Promise.all(['municipalities', 'highly_urbanized_cities', 'component_cities', 'independent_component_cities'].map(getSnapshot))
-      features.push(...collections.flatMap(data => data.features).filter(feature => !String(feature.properties.psgc_code).startsWith('13') && selected.has(feature.properties.psgc_code ?? '')))
+      features.push(...collections.flatMap(data => data.features).filter(feature => !/^(13|18)/.test(String(feature.properties.psgc_code)) && selected.has(feature.properties.psgc_code ?? '')))
     }
   }
   const byCode = new Map(features.map(feature => [feature.properties.psgc_10d ?? feature.properties.psgc_code, feature]))

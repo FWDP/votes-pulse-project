@@ -5,7 +5,7 @@ import bcrypt from 'bcryptjs'
 import { dbEnabled, query, runDatabaseTransaction } from '../db'
 import { DEFAULT_ELECTION_YEAR, getPartyList, listPartyLists } from './elections.service'
 import type { PSGCDataset } from '../types/elections'
-import type { ClientCoverageOptions, ClientOnboardingInput, ClientSummary, CoverageAssignment } from '../../../shared/clients'
+import type { ClientCoverageInput, ClientCoverageOptions, ClientOnboardingInput, ClientSummary, CoverageAssignment } from '../../../shared/clients'
 import { emailInvitationsAvailable } from './invitationEmail.service'
 import { deliverInvitation, prepareInvitation } from './invitations.service'
 
@@ -58,7 +58,12 @@ export function validateClientOnboarding(value: unknown) {
   if (!sendInvitation && (typeof input.password !== 'string' || input.password.length < 12 || Buffer.byteLength(input.password, 'utf8') > 72)) {
     throw new ClientOnboardingError('Initial password must contain at least 12 characters and at most 72 UTF-8 bytes.')
   }
-  const common = { clientName, displayName, email, username, password: input.password, sendInvitation, coverageKind: input.coverageKind }
+  return { clientName, displayName, email, username, password: input.password, sendInvitation, ...validateClientCoverage(input) }
+}
+
+export function validateClientCoverage(value: unknown) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new ClientOnboardingError('Coverage details are required.')
+  const input = value as Partial<ClientCoverageInput>
   const coverageLabel = (assignments: CoverageAssignment[]) => assignments.length === 1 ? assignments[0].label
     : `${assignments.length} assigned ${input.coverageKind === 'region' ? 'regions' : input.coverageKind === 'locality' ? 'cities / municipalities' : 'party-list organizations'}`
   const selectionIds = (multiple: unknown, single: unknown): string[] => {
@@ -79,7 +84,7 @@ export function validateClientOnboarding(value: unknown) {
       return { id: party.id, label: party.acronym || party.officialName, electionYear: party.electionYear }
     })
     return {
-      ...common, coverageKind: 'party-list' as const, coverageScope: 'party-list',
+      coverageKind: 'party-list' as const, coverageScope: 'party-list',
       coverageLabel: coverageLabel(assignments), coverageCode: null,
       coverageAssignments: assignments,
       regionCode: null, provinceCode: null, partyListId: assignments[0].id, electionYear: input.electionYear,
@@ -101,7 +106,7 @@ export function validateClientOnboarding(value: unknown) {
     }
   })
   return {
-    ...common, coverageKind: input.coverageKind, coverageScope: input.coverageKind,
+    coverageKind: input.coverageKind, coverageScope: input.coverageKind,
     coverageLabel: coverageLabel(assignments), coverageCode: assignments[0].id,
     coverageAssignments: assignments,
     regionCode: assignments[0].regionCode!,
@@ -119,21 +124,66 @@ const summary = (row: Record<string, any>): ClientSummary => ({
   coverageAssignments: row.coverage_assignments,
   accountStatus: row.account_status,
   ...(row.invitation_expires_at && { invitation: {
-    status: row.account_status === 'active' ? 'accepted' : new Date(row.invitation_expires_at).getTime() < Date.now() ? 'expired' : row.invitation_delivery_status,
+    status: row.account_status === 'active' ? 'accepted' : row.invitation_revoked_at ? 'revoked'
+      : new Date(row.invitation_expires_at).getTime() < Date.now() ? 'expired' : row.invitation_delivery_status,
     expiresAt: new Date(row.invitation_expires_at).toISOString(),
     ...(row.invitation_sent_at && { sentAt: new Date(row.invitation_sent_at).toISOString() }),
   } }),
 })
 
-export async function listClients(): Promise<ClientSummary[]> {
-  if (!dbEnabled) throw new ClientOnboardingError('Client onboarding requires a configured database.', 503)
-  const { rows } = await query(`SELECT c.*, t.name AS client_name, u.display_name, u.email, u.username, u.coverage_value, u.coverage_assignments,
-      u.status AS account_status, i.expires_at AS invitation_expires_at, i.delivery_status AS invitation_delivery_status, i.sent_at AS invitation_sent_at
+const clientSelection = `SELECT c.*, t.name AS client_name, u.display_name, u.email, u.username, u.coverage_value, u.coverage_assignments,
+      CASE WHEN t.status='active' THEN u.status ELSE 'inactive' END AS account_status,
+      i.expires_at AS invitation_expires_at, i.delivery_status AS invitation_delivery_status, i.sent_at AS invitation_sent_at, i.revoked_at AS invitation_revoked_at
     FROM clients c JOIN tenants t ON t.id = c.tenant_id JOIN users u ON u.id = c.user_id
-    LEFT JOIN LATERAL (SELECT expires_at, delivery_status, sent_at FROM client_invitations
-      WHERE client_id=c.id ORDER BY created_at DESC, id DESC LIMIT 1) i ON true
-    ORDER BY c.created_at DESC, c.id`)
+    LEFT JOIN LATERAL (SELECT expires_at, delivery_status, sent_at, revoked_at FROM client_invitations
+      WHERE client_id=c.id ORDER BY created_at DESC, id DESC LIMIT 1) i ON true`
+
+export async function listClients(): Promise<ClientSummary[]> {
+  if (!dbEnabled) throw new ClientOnboardingError('Client management requires a configured database.', 503)
+  const { rows } = await query(clientSelection + ' ORDER BY c.created_at DESC, c.id')
   return rows.map(summary)
+}
+
+async function lockClient(client: { query: (sql: string, values?: any[]) => Promise<any> }, id: string) {
+  const { rows } = await client.query(`SELECT c.*, t.status AS tenant_status FROM clients c
+    JOIN tenants t ON t.id=c.tenant_id JOIN users u ON u.id=c.user_id WHERE c.id=$1 FOR UPDATE OF c, t, u`, [id])
+  if (!rows[0]) throw new ClientOnboardingError('Client not found.', 404)
+  return rows[0]
+}
+
+export async function updateClientCoverage(id: string, value: unknown): Promise<ClientSummary> {
+  const input = validateClientCoverage(value)
+  if (!dbEnabled) throw new ClientOnboardingError('Client management requires a configured database.', 503)
+  return runDatabaseTransaction(async client => {
+    const row = await lockClient(client, id)
+    await client.query(`UPDATE users SET coverage_scope=$1, coverage_code=$2, coverage_value=$3, home_location=$3,
+      region_code=$4, province_code=$5, party_list_id=$6, election_year=$7, license_tier=$8, coverage_assignments=$9::jsonb
+      WHERE id=$10`, [input.coverageScope, input.coverageCode, input.coverageLabel, input.regionCode,
+      input.provinceCode, input.partyListId, input.electionYear, input.licenseTier, JSON.stringify(input.coverageAssignments), row.user_id])
+    await client.query('UPDATE clients SET coverage_kind=$1 WHERE id=$2', [input.coverageKind, id])
+    // Require a fresh sign-in so browser/mobile profiles cannot retain old assignments.
+    await client.query('DELETE FROM sessions WHERE user_id=$1', [row.user_id])
+    const result = await client.query(clientSelection + ' WHERE c.id=$1', [id])
+    return summary(result.rows[0])
+  })
+}
+
+export async function updateClientStatus(id: string, value: unknown): Promise<ClientSummary> {
+  const status = value && typeof value === 'object' && !Array.isArray(value) ? (value as { status?: unknown }).status : undefined
+  if (status !== 'active' && status !== 'inactive') throw new ClientOnboardingError('Choose active or inactive client status.')
+  if (!dbEnabled) throw new ClientOnboardingError('Client management requires a configured database.', 503)
+  return runDatabaseTransaction(async client => {
+    const row = await lockClient(client, id)
+    await client.query('UPDATE tenants SET status=$1 WHERE id=$2', [status, row.tenant_id])
+    // Disable the client workspace as a whole and invalidate existing credentials.
+    // Re-enabling a pending invitation never activates the user without a password.
+    await client.query(`DELETE FROM sessions WHERE user_id IN
+      (SELECT user_id FROM memberships WHERE tenant_id=$1)`, [row.tenant_id])
+    if (status === 'inactive') await client.query(`UPDATE client_invitations SET revoked_at=now()
+      WHERE client_id=$1 AND accepted_at IS NULL AND revoked_at IS NULL`, [id])
+    const result = await client.query(clientSelection + ' WHERE c.id=$1', [id])
+    return summary(result.rows[0])
+  })
 }
 
 export async function createClient(value: unknown, createdBy: string): Promise<ClientSummary> {

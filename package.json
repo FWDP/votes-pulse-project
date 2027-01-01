@@ -18,7 +18,7 @@
     "test:clients": "node --import tsx --test backend/tests/clients.test.ts backend/tests/clients.database.test.ts frontend/tests/clients.coverage.test.ts",
     "test:invitations": "node --import tsx --test backend/tests/invitations.test.ts backend/tests/invitations.database.test.ts",
     "test:security": "node --import tsx --test backend/tests/security.test.ts",
-    "test:maps": "node --import tsx --test backend/tests/geography.boundaries.test.ts backend/tests/geography.fallback.test.ts backend/tests/geography.coverage.test.ts frontend/tests/geojson.test.ts frontend/tests/ncrDistricts.test.ts",
+    "test:maps": "node --import tsx --test backend/tests/geography.boundaries.test.ts backend/tests/geography.fallback.test.ts backend/tests/geography.coverage.test.ts backend/tests/geography.visayas.test.ts frontend/tests/geojson.test.ts frontend/tests/ncrDistricts.test.ts",
     "test:reports": "env FIELD_REPORTS_MEMORY_ONLY=true node --import tsx --test backend/tests/fieldReports.service.test.ts",
     "test:release": "npm run test:reports && npm run test:auth && npm run test:security && npm run test:clients && npm run test:invitations && npm run type-check && npm run mobile:type-check && npm run build",
     "dev": "concurrently -k \"npm:dev:server\" \"npm:dev:client\"",
