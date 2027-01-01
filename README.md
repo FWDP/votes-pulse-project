@@ -114,6 +114,32 @@ Without `EXPO_PUBLIC_API_BASE_URL`, the app uses local prototype persistence. Se
 
 ## 🐳 Run the API with Docker
 
+### Client onboarding
+
+Superadmins can open **Admin → Clients** (`/votes/admin/clients`) to create a
+client organization, its workspace, and its first administrator login.
+Choose regional, city/municipality, or party-list coverage. Regional and local
+accounts open with their assigned geography locked; party-list accounts use
+national geography with a fixed organization and election year. Party-list
+options currently come from the 2025 election dataset.
+
+Set an initial password of at least 12 characters (maximum 72 UTF-8 bytes),
+confirm it, and share it through your agreed secure channel. Passwords are
+hashed on the server and are not returned by the onboarding API. Creating a
+client does not send an email invitation. Dashboard sentiment retains its
+existing simulation/source behavior; onboarding configures accounts and coverage.
+
+Apply database migrations before using onboarding:
+
+```bash
+npm run db:migrate
+```
+
+`npm run test:clients` runs coverage validation and authorization tests. For a
+full persistence/login test, set `CLIENTS_TEST_DATABASE_URL` to a PostgreSQL
+database whose user can create schemas. The test creates and removes a unique
+temporary schema and does not alter existing client tables.
+
 After creating `backend/.env`, build and start the API:
 
 ```bash

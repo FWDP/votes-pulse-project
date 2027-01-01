@@ -10,15 +10,19 @@ import {
     applyElectionSelectionToSearch,
     createElectionSelection,
     parseElectionSelection,
+    applyAssignedPartyList,
 } from '../utils/elections'
+import { useAuth } from '../contexts/AuthContext'
 
 export const usePersistedElectionSelection = (
     enabled = true,
 ): [ElectionSelection, Dispatch<SetStateAction<ElectionSelection>>] => {
-    const [selection, setSelection] = useState<ElectionSelection>(() => {
+    const { user } = useAuth()
+    const [storedSelection, setSelection] = useState<ElectionSelection>(() => {
         if (typeof window === 'undefined') return createElectionSelection()
         return parseElectionSelection(window.location.search)
     })
+    const selection = applyAssignedPartyList(storedSelection, user)
 
     useEffect(() => {
         if (!enabled || typeof window === 'undefined') return

@@ -1,4 +1,5 @@
 import React from 'react'
+import { Link } from 'react-router-dom'
 import {
   getUserLicenseLabel,
   type TestUser,
@@ -50,7 +51,8 @@ export default function SuperadminsPage() {
 
         <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
           <h3 className="text-lg font-semibold text-slate-800">Account provisioning</h3>
-          <p className="mt-3 text-sm text-slate-600">Accounts must now be provisioned on the server with a unique username, password hash, and active membership. Browser-only account creation is disabled.</p>
+          <p className="mt-3 text-sm text-slate-600">Onboard a client with regional, city/municipality, or party-list coverage from Clients.</p>
+          <Link to="/votes/admin/clients" className="mt-4 inline-block font-semibold text-emerald-700">Manage clients →</Link>
         </div>
       </div>
     </div>

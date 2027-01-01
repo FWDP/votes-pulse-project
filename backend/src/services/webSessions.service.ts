@@ -24,15 +24,29 @@ const databaseWebUser = (row: Record<string, any>): WebUser => ({
   ...(row.coverage_code != null && { coverageCode: row.coverage_code }),
   ...(row.province_code != null && { provinceCode: row.province_code }),
   ...(row.region_code != null && { regionCode: row.region_code }),
+  ...(row.party_list_id != null && { partyListId: row.party_list_id }),
+  ...(row.election_year != null && { electionYear: row.election_year }),
+})
+
+const sessionWorkspace = (row: Record<string, any>) => ({
+  ...(row.tenant_id && row.tenant_slug && { tenant: {
+    id: row.tenant_id, slug: row.tenant_slug, name: row.tenant_name,
+  } }),
+  ...(row.workspace_id && { workspace: {
+    id: row.workspace_id, slug: row.workspace_slug, name: row.workspace_name, product: row.workspace_product,
+  } }),
 })
 
 export const createWebSession = async (username: string, password: string): Promise<WebSession> => {
   if (dbEnabled) {
     // Web authentication must never honor MOBILE_AUTH_PROTOTYPE_ONLY.
     const { rows } = await query(`
-      SELECT u.*, m.tenant_id, m.role, m.workspace_ids
+      SELECT u.*, m.tenant_id, m.role, m.workspace_ids, t.slug AS tenant_slug, t.name AS tenant_name,
+        w.id AS workspace_id, w.slug AS workspace_slug, w.name AS workspace_name, w.product AS workspace_product
       FROM users u
       JOIN memberships m ON m.user_id = u.id AND m.status = 'active'
+      JOIN tenants t ON t.id = m.tenant_id AND t.status = 'active'
+      LEFT JOIN workspaces w ON w.id = (m.workspace_ids->>0) AND w.tenant_id = m.tenant_id
       WHERE lower(u.username) = $1 AND u.status = 'active'
       ORDER BY m.tenant_id LIMIT 1
     `, [username.trim().toLowerCase()])
@@ -41,7 +55,7 @@ export const createWebSession = async (username: string, password: string): Prom
     const token = `mobile-${randomUUID()}`
     const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString()
     await query('INSERT INTO sessions (token, user_id, expires_at) VALUES ($1, $2, $3)', [token, row.id, expiresAt])
-    return { token, expiresAt, user: databaseWebUser(row) }
+    return { token, expiresAt, user: databaseWebUser(row), ...sessionWorkspace(row) }
   }
   if (process.env.NODE_ENV === 'production') throw new WebAuthenticationError()
   const expected = process.env.WEB_DEV_PASSWORD
@@ -69,15 +83,18 @@ export const getWebSession = async (token: string): Promise<WebSession | null> =
   if (dbEnabled) {
     if (!token.startsWith('mobile-')) return null
     const { rows } = await query(`
-      SELECT u.*, s.expires_at, m.role
+      SELECT u.*, s.expires_at, m.role, m.tenant_id, t.slug AS tenant_slug, t.name AS tenant_name,
+        w.id AS workspace_id, w.slug AS workspace_slug, w.name AS workspace_name, w.product AS workspace_product
       FROM sessions s
       JOIN users u ON u.id = s.user_id
       JOIN memberships m ON m.user_id = u.id AND m.status = 'active'
+      JOIN tenants t ON t.id = m.tenant_id AND t.status = 'active'
+      LEFT JOIN workspaces w ON w.id = (m.workspace_ids->>0) AND w.tenant_id = m.tenant_id
       WHERE s.token = $1 AND s.expires_at > now() AND u.status = 'active'
       ORDER BY m.tenant_id LIMIT 1
     `, [token])
     const row = rows[0]
-    return row ? { token, expiresAt: new Date(row.expires_at).toISOString(), user: databaseWebUser(row) } : null
+    return row ? { token, expiresAt: new Date(row.expires_at).toISOString(), user: databaseWebUser(row), ...sessionWorkspace(row) } : null
   }
   if (process.env.NODE_ENV === 'production' || !token.startsWith('dev-mobile-')) return null
   if (!developmentWebTokens.has(token)) return null

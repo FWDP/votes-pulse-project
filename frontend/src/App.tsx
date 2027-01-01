@@ -33,6 +33,7 @@ const SessionsPage = lazy(() => import('./pages/admin/SessionsPage'))
 const ExportsPage = lazy(() => import('./pages/admin/ExportsPage'))
 const RolesPage = lazy(() => import('./pages/admin/RolesPage'))
 const SuperadminsPage = lazy(() => import('./pages/admin/SuperadminsPage'))
+const ClientsPage = lazy(() => import('./pages/admin/ClientsPage'))
 
 function RouteLoader() {
   return (
@@ -72,6 +73,7 @@ export default function App() {
         <Route path="sessions" element={<LazyRoute><SessionsPage /></LazyRoute>} />
         <Route path="exports" element={<LazyRoute><ExportsPage /></LazyRoute>} />
         <Route path="superadmins" element={<LazyRoute><SuperadminsPage /></LazyRoute>} />
+        <Route path="clients" element={<LazyRoute><ClientsPage /></LazyRoute>} />
       </Route>
       <Route path="votes" element={<RequireAuth><DashboardLayout /></RequireAuth>}>
         <Route index element={<Navigate to="overview" replace />} />

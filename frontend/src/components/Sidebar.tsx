@@ -32,6 +32,7 @@ export default function Sidebar({ collapsed, variant = 'dashboard' }: { collapse
   }, [collapsed])
 
   const adminLinks = [
+    { to: `${basePath}/admin/clients`, label: 'Clients', icon: UserRound },
     { to: `${basePath}/admin/roles`, label: 'Roles', icon: Database },
     { to: `${basePath}/admin/superadmins`, label: 'Superadmins', icon: UserRound },
   ]
@@ -104,6 +105,12 @@ export default function Sidebar({ collapsed, variant = 'dashboard' }: { collapse
               <Database size={16} />
               <span>Roles</span>
             </NavLink>
+            {(user as any)?.isSuperadmin && (
+              <NavLink to={`${basePath}/admin/clients`} className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`} title="Clients">
+                <UserRound size={16} />
+                <span>Clients</span>
+              </NavLink>
+            )}
             {(user as any)?.isSuperadmin && (
               <NavLink to={`${basePath}/admin/superadmins`} className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`} title="Superadmins">
                 <UserRound size={16} />

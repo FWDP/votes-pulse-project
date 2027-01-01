@@ -130,7 +130,7 @@ export default function CoverageFilter({
             case 'Quezon City':
                 return 'Assigned area: National Capital Region · Quezon City'
             default:
-                return null
+                return `Assigned ${user.coverageScope === 'party-list' ? 'party-list' : 'area'}: ${user.homeLocation}`
         }
     }, [user])
 
@@ -216,7 +216,7 @@ export default function CoverageFilter({
 
                             {coverageLocked && (
                                 <div className="ml-4 flex flex-col gap-1 text-xs font-semibold text-rose-700" role="status" aria-live="polite">
-                                    <span>Coverage locked to assigned area</span>
+                                    <span>Coverage locked to assigned {user?.coverageScope === 'party-list' ? 'party-list' : 'area'}</span>
                                     {assignedAreaSummary && (
                                         <span className="text-[11px] font-medium text-slate-600">{assignedAreaSummary}</span>
                                     )}
@@ -225,6 +225,7 @@ export default function CoverageFilter({
                         </div>
 
                         <div className="mt-4 border-t border-slate-100 pt-4">
+                            <fieldset disabled={user?.coverageScope === 'party-list' && !user?.isSuperadmin}>
                             <ElectionCoverageControls
                                 geography={geography}
                                 value={activeElection}
@@ -235,6 +236,7 @@ export default function CoverageFilter({
                                     onResolvedElectionChange?.(district, partyList)
                                 }}
                             />
+                            </fieldset>
                         </div>
 
                         {activeElection.coverageMode === 'legislative' &&
@@ -374,7 +376,7 @@ export default function CoverageFilter({
                 <p className="text-xs text-slate-500 sm:text-sm">
                     {getDescription()}
 
-                    {!geography.region && (
+                    {!geography.region && !coverageLocked && (
                         <span className="ml-1 text-slate-400">
                             Select a region to narrow
                             the coverage.

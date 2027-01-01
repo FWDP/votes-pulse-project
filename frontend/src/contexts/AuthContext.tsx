@@ -15,11 +15,13 @@ export type TestUser = {
   licenseTier: LicenseTier
   isSuperadmin?: boolean
   homeLocation?: 'Navotas' | 'Cavite' | 'Lucena City' | 'Marilao, Bulacan' | string
-  coverageScope?: 'national' | 'region' | 'locality' | 'province'
+  coverageScope?: 'national' | 'region' | 'locality' | 'province' | 'party-list'
   coverageValue?: string
   coverageCode?: string
   provinceCode?: string
   regionCode?: string
+  partyListId?: string
+  electionYear?: number
 }
 
 export const TEST_USERS: TestUser[] = [
@@ -99,7 +101,8 @@ export const getCoverageRestriction = (user?: Partial<TestUser>) => {
   if (
     !user?.homeLocation ||
     user.isSuperadmin ||
-    getUserLicenseTier(user) === 'national'
+    user.coverageScope === 'party-list' ||
+    (getUserLicenseTier(user) === 'national' && user.coverageScope !== 'region')
   ) return null
 
   const matched = TEST_USERS.find(candidate => candidate.homeLocation === user.homeLocation)
@@ -119,10 +122,11 @@ export const getCoverageRestriction = (user?: Partial<TestUser>) => {
 }
 
 export const getCoverageLabel = (user?: Partial<TestUser>) => {
+  if (user?.coverageScope === 'party-list' && !user.isSuperadmin) return `Party-list: ${user.coverageValue ?? user.homeLocation}`
   if (
     !user ||
     user.isSuperadmin ||
-    getUserLicenseTier(user) === 'national'
+    (getUserLicenseTier(user) === 'national' && user.coverageScope !== 'region')
   ) return 'National coverage'
 
   switch (user.homeLocation) {
@@ -145,7 +149,8 @@ export const getAssignedGeographySelection = (user?: Partial<TestUser>): Geograp
   if (
     !user?.homeLocation ||
     user.isSuperadmin ||
-    getUserLicenseTier(user) === 'national'
+    user.coverageScope === 'party-list' ||
+    (getUserLicenseTier(user) === 'national' && user.coverageScope !== 'region')
   ) {
     return { region: '', province: '', district: '', locality: '' }
   }
@@ -220,7 +225,7 @@ export const getAssignedGeographySelection = (user?: Partial<TestUser>): Geograp
 export const hasCoverageLock = (user?: Partial<TestUser>) => Boolean(
   user?.homeLocation &&
   !user?.isSuperadmin &&
-  getUserLicenseTier(user) !== 'national',
+  (getUserLicenseTier(user) !== 'national' || user.coverageScope === 'region'),
 )
 
 const AuthContext = createContext<any>(null)
@@ -289,7 +294,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => window.clearTimeout(timeout)
   }, [session])
 
-  const accessibleWorkspaces = useMemo(() => ([
+  const accessibleWorkspaces = useMemo(() => session?.tenant && session.workspace ? [{
+    tenant: session.tenant, workspace: session.workspace,
+  }] : ([
     {
       tenant: { id: 'tenant-local', slug: 'local', name: 'Local Tenant' },
       workspace: {
@@ -299,7 +306,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         product: 'votes',
       },
     },
-  ]), [])
+  ]), [session?.tenant, session?.workspace])
 
   const membershipForTenant = (tenantId: string) => ({ role: user?.isSuperadmin ? 'owner' : 'member', tenantId })
 
@@ -312,6 +319,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     signOut,
     signOutError,
     fieldReportsSession: session,
+    tenant: session?.tenant,
+    workspace: session?.workspace,
     fieldReportsConnecting: authLoading,
     fieldReportsConnectionError: null,
   }

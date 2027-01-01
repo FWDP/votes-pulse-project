@@ -1,20 +1,18 @@
 import { Router } from 'express'
 import { query, dbEnabled } from '../db'
 import { requireSession, type AuthRequest } from '../middleware/auth'
-import { getMemberships } from '../services/auth.service'
+import clientsRouter from './clients'
 
 const router = Router()
+
+router.use('/clients', clientsRouter)
 
 router.use(requireSession)
 
 const isAdminUser = (req: AuthRequest) => {
-  const user = req.auth?.user
-  if (!user) return false
-
-  if (user.isSuperadmin) return true
-
-  const memberships = getMemberships(user.id ?? user.userId)
-  return memberships.some((membership: any) => ['owner', 'administrator'].includes(String(membership.role ?? '').toLowerCase()))
+  // These endpoints expose platform-wide sessions and exports, not a single
+  // client's workspace. Tenant administrators cannot access platform records.
+  return Boolean(req.auth?.user?.isSuperadmin)
 }
 
 router.get('/sessions', async (req, res) => {

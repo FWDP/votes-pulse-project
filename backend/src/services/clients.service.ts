@@ -1,0 +1,134 @@
+import { randomUUID } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
+import bcrypt from 'bcryptjs'
+import { dbEnabled, query, runDatabaseTransaction } from '../db'
+import { DEFAULT_ELECTION_YEAR, getPartyList, listPartyLists } from './elections.service'
+import type { PSGCDataset } from '../types/elections'
+import type { ClientCoverageOptions, ClientOnboardingInput, ClientSummary } from '../../../shared/clients'
+
+export class ClientOnboardingError extends Error {
+  constructor(message: string, readonly status = 400) { super(message) }
+}
+
+const reference = JSON.parse(readFileSync(path.resolve(
+  process.cwd(), 'backend/src/data/reference/psgc-localities-2025.json',
+), 'utf8')) as PSGCDataset & { metadata: { datasetDate: string } }
+const units = new Map(reference.data.map(unit => [unit.code, unit]))
+
+export function getClientCoverageOptions(): ClientCoverageOptions {
+  return {
+    geographyDate: reference.metadata.datasetDate,
+    regions: reference.data.filter(unit => unit.type === 'region')
+      .map(unit => ({ code: unit.code, name: unit.name })),
+    localities: reference.data.filter(unit => unit.type === 'city' || unit.type === 'municipality')
+      .map(unit => ({
+        code: unit.code, name: unit.name, regionCode: `${unit.code.slice(0, 2)}00000000`,
+        provinceName: units.get(unit.parentCode)?.type === 'province' ? units.get(unit.parentCode)!.name : undefined,
+      })),
+    partyLists: listPartyLists().map(party => ({
+      id: party.id, name: party.acronym ? `${party.acronym} · ${party.officialName}` : party.officialName,
+      electionYear: party.electionYear,
+    })),
+  }
+}
+
+export function validateClientOnboarding(value: unknown) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new ClientOnboardingError('Client details are required.')
+  const input = value as Partial<ClientOnboardingInput>
+  const text = (field: 'clientName' | 'displayName' | 'email' | 'username', max: number) => {
+    const value = input[field]
+    if (typeof value !== 'string' || !value.trim() || value.trim().length > max) {
+      throw new ClientOnboardingError(`${field} is required (maximum ${max} characters).`)
+    }
+    return value.trim()
+  }
+  const clientName = text('clientName', 160)
+  const displayName = text('displayName', 160)
+  const email = text('email', 254).toLowerCase()
+  const username = text('username', 160).toLowerCase()
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new ClientOnboardingError('Enter a valid contact email.')
+  if (!/^[a-z0-9][a-z0-9._-]{2,159}$/.test(username)) throw new ClientOnboardingError('Username must be 3–160 letters, numbers, dots, underscores or hyphens.')
+  if (typeof input.password !== 'string' || input.password.length < 12 || Buffer.byteLength(input.password, 'utf8') > 72) {
+    throw new ClientOnboardingError('Initial password must contain at least 12 characters and at most 72 UTF-8 bytes.')
+  }
+  const common = { clientName, displayName, email, username, password: input.password, coverageKind: input.coverageKind }
+  if (input.coverageKind === 'party-list') {
+    if (typeof input.partyListId !== 'string' || input.electionYear !== DEFAULT_ELECTION_YEAR || input.coverageCode) {
+      throw new ClientOnboardingError('Select a party-list organization and its election year; geographic coverage must be empty.')
+    }
+    const party = getPartyList(input.partyListId, input.electionYear)
+    if (!party) throw new ClientOnboardingError('Unknown party-list organization.')
+    return {
+      ...common, coverageKind: 'party-list' as const, coverageScope: 'party-list',
+      coverageLabel: party.acronym || party.officialName, coverageCode: null,
+      regionCode: null, provinceCode: null, partyListId: party.id, electionYear: party.electionYear,
+      licenseTier: 'provincial-partylist',
+    }
+  }
+  if (input.coverageKind !== 'region' && input.coverageKind !== 'locality') throw new ClientOnboardingError('Select regional, city/municipality, or party-list coverage.')
+  const unit = typeof input.coverageCode === 'string' ? units.get(input.coverageCode) : undefined
+  if (!unit || (input.coverageKind === 'region' ? unit.type !== 'region' : !['city', 'municipality'].includes(unit.type))) {
+    throw new ClientOnboardingError('Select a valid PSGC area for the coverage type.')
+  }
+  if (input.partyListId || input.electionYear != null) throw new ClientOnboardingError('Party-list settings are only allowed for party-list coverage.')
+  const parent = units.get(unit.parentCode)
+  return {
+    ...common, coverageKind: input.coverageKind, coverageScope: input.coverageKind,
+    coverageLabel: unit.name, coverageCode: unit.code,
+    regionCode: `${unit.code.slice(0, 2)}00000000`,
+    provinceCode: parent?.type === 'province' ? parent.code : null,
+    partyListId: null, electionYear: null,
+    licenseTier: input.coverageKind === 'region' ? 'national' : 'city-district-municipality',
+  }
+}
+
+const summary = (row: Record<string, any>): ClientSummary => ({
+  id: row.id, clientName: row.client_name, tenantId: row.tenant_id,
+  workspaceId: row.workspace_id, userId: row.user_id, displayName: row.display_name,
+  email: row.email, username: row.username, coverageKind: row.coverage_kind,
+  coverageLabel: row.coverage_value, createdAt: new Date(row.created_at).toISOString(),
+})
+
+export async function listClients(): Promise<ClientSummary[]> {
+  if (!dbEnabled) throw new ClientOnboardingError('Client onboarding requires a configured database.', 503)
+  const { rows } = await query(`SELECT c.*, t.name AS client_name, u.display_name, u.email, u.username, u.coverage_value
+    FROM clients c JOIN tenants t ON t.id = c.tenant_id JOIN users u ON u.id = c.user_id
+    ORDER BY c.created_at DESC, c.id`)
+  return rows.map(summary)
+}
+
+export async function createClient(value: unknown, createdBy: string): Promise<ClientSummary> {
+  const input = validateClientOnboarding(value)
+  if (!dbEnabled) throw new ClientOnboardingError('Client onboarding requires a configured database.', 503)
+  const passwordHash = await bcrypt.hash(input.password, 12)
+  const id = randomUUID()
+  const tenantId = `tenant-${id}`, workspaceId = `workspace-${id}`, userId = `user-${id}`
+  const slug = `client-${id}`
+  try {
+    return await runDatabaseTransaction(async client => {
+      await client.query('INSERT INTO tenants (id, slug, name, status) VALUES ($1, $2, $3, $4)', [tenantId, slug, input.clientName, 'active'])
+      await client.query(`INSERT INTO users (id, username, email, display_name, status, password_hash,
+        license_tier, home_location, coverage_scope, coverage_value, coverage_code, province_code, region_code, party_list_id, election_year)
+        VALUES ($1,$2,$3,$4,'active',$5,$6,$7,$8,$7,$9,$10,$11,$12,$13)`,
+      [userId, input.username, input.email, input.displayName, passwordHash, input.licenseTier,
+        input.coverageLabel, input.coverageScope, input.coverageCode, input.provinceCode, input.regionCode, input.partyListId, input.electionYear])
+      await client.query('INSERT INTO workspaces (id, tenant_id, slug, name, product) VALUES ($1,$2,$3,$4,$5)',
+        [workspaceId, tenantId, 'sentiment', `${input.clientName} workspace`, 'votes'])
+      // Client administrators cannot provision other tenants or become platform superadmins.
+      await client.query(`INSERT INTO memberships (id, tenant_id, user_id, role, status, workspace_ids)
+        VALUES ($1,$2,$3,'administrator','active',$4)`, [`membership-${id}`, tenantId, userId, JSON.stringify([workspaceId])])
+      const { rows } = await client.query(`INSERT INTO clients (id, tenant_id, workspace_id, user_id, coverage_kind, created_by)
+        VALUES ($1,$2,$3,$4,$5,$6) RETURNING created_at`, [id, tenantId, workspaceId, userId, input.coverageKind, createdBy])
+      return {
+        id, clientName: input.clientName, tenantId, workspaceId, userId,
+        displayName: input.displayName, email: input.email, username: input.username,
+        coverageKind: input.coverageKind, coverageLabel: input.coverageLabel,
+        createdAt: new Date(rows[0].created_at).toISOString(),
+      }
+    })
+  } catch (error) {
+    if ((error as { code?: string }).code === '23505') throw new ClientOnboardingError('That username or email is already in use.', 409)
+    throw error
+  }
+}

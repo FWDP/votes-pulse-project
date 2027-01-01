@@ -4,6 +4,15 @@ import {
     type ElectionSelection,
 } from '../types/elections'
 import type { GeographySelection } from '../types/geography'
+import type { WebUser } from '../../../shared/webAuth'
+
+export function applyAssignedPartyList(selection: ElectionSelection, user?: Partial<WebUser>): ElectionSelection {
+    if (!user || user.isSuperadmin || user.coverageScope !== 'party-list' || !user.partyListId) return selection
+    return {
+        electionYear: user.electionYear ?? DEFAULT_ELECTION_SELECTION.electionYear,
+        coverageMode: 'administrative', legislativeDistrictId: '', partyListId: user.partyListId,
+    }
+}
 
 export const createElectionSelection = (
     overrides: Partial<ElectionSelection> = {},
