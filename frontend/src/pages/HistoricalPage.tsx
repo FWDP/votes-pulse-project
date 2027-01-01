@@ -6,7 +6,7 @@ import CoverageFilter from '../components/dashboard/CoverageFilter'
 import LiveFeedPanel from '../components/dashboard/LiveFeedPanel'
 import type { GeographySelection } from '../types/geography'
 import { getAssignedGeographySelection, getCoverageLabel, useAuth } from '../contexts/AuthContext'
-import { isSameGeography } from '../utils/geography'
+import { expandCoverage, isSameGeography } from '../utils/geography'
 
 export default function HistoricalPage() {
   const { user } = useAuth()
@@ -34,37 +34,23 @@ export default function HistoricalPage() {
       ['May 2025', 'National and local election period', 3456, 35],
       ['Nov 2025', 'Flooding and recovery discussion', 1634, 36],
     ] as const
-    const selectionKey = [
-      geography.region,
-      geography.province,
-      geography.district,
-      geography.locality,
-      period,
-    ].join('|')
-    const seed = [...selectionKey].reduce(
-      (total, character) => total + character.charCodeAt(0),
-      0,
-    )
-    const multiplier = geography.locality
-      ? 0.18
-      : geography.province || geography.district
-        ? 0.42
-        : geography.region
-          ? 0.7
-          : 1
-
-    return baseEvents.map(([date, title, mentions, negative], index) => ({
-      date,
-      title,
-      mentions: Math.max(
-        1,
-        Math.round(mentions * multiplier * (0.94 + ((seed + index) % 13) / 100)),
-      ),
-      negative: Math.min(75, Math.max(12, negative + ((seed + index) % 7) - 3)),
-    }))
+    return baseEvents.map(([date, title, mentions, negative], index) => {
+      const values = expandCoverage(geography).map(scope => {
+        const seed = [...[scope.region, scope.province, scope.district, scope.locality, period].join('|')]
+          .reduce((sum, character) => sum + character.charCodeAt(0), 0)
+        const multiplier = scope.locality ? 0.18 : scope.province || scope.district ? 0.42 : scope.region ? 0.7 : 1
+        return {
+          mentions: Math.max(1, Math.round(mentions * multiplier * (0.94 + ((seed + index) % 13) / 100))),
+          negative: Math.min(75, Math.max(12, negative + ((seed + index) % 7) - 3)),
+        }
+      })
+      const total = values.reduce((sum, value) => sum + value.mentions, 0)
+      return { date, title, mentions: total, negative: Math.round(values.reduce((sum, value) => sum + value.negative * value.mentions, 0) / total) }
+    })
   }, [geography, period])
   const historicalSummary = useMemo(() => {
     const selectionKey = [
+      ...(geography.coverage?.areas.map(area => area.id).sort() ?? []),
       geography.region || 'national',
       geography.province || 'all-provinces',
       geography.district || 'all-districts',

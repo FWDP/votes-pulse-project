@@ -1,6 +1,8 @@
 import { Router } from 'express'
 
 import { placeholderDashboard } from '../../../frontend/src/data/placeholderDashboard'
+import { createCombinedDashboard } from '../../../frontend/src/data/placeholderDashboard'
+import { getClientCoverageOptions } from '../services/clients.service'
 import { buildDashboard } from '../services/dashboard.service'
 import {
   ElectionQueryError,
@@ -20,6 +22,35 @@ router.get('/', async (req, res) => {
     return res.status(400).json({
       error: 'start and end query parameters are required',
     })
+  }
+
+  if (req.query.coverageCodes !== undefined || req.query.partyListIds !== undefined) {
+    const partyMode = req.query.partyListIds !== undefined
+    const raw = partyMode ? req.query.partyListIds : req.query.coverageCodes
+    const kind = partyMode ? 'party-list' : req.query.coverageKind
+    if (typeof raw !== 'string' || !raw || !['region', 'locality', 'party-list'].includes(String(kind)) ||
+        (partyMode && req.query.coverageCodes !== undefined) || req.query.area || req.query.partyListId || req.query.legislativeDistrictId || req.query.coverageMode === 'legislative') {
+      return res.status(400).json({ error: 'Invalid combined coverage selection.' })
+    }
+    try {
+      const ids = [...new Set(raw.split(','))]
+      if (ids.length > 2000) throw new Error('Too many selections')
+      const options = getClientCoverageOptions()
+      const choices = kind === 'party-list' ? options.partyLists.map(party => ({ id: party.id, label: party.name, electionYear: party.electionYear }))
+        : kind === 'region' ? options.regions.map(region => ({ id: region.code, label: region.name, regionCode: region.code }))
+          : options.localities.map(locality => ({ id: locality.code, label: locality.name, regionCode: locality.regionCode }))
+      const areas = ids.map(id => {
+        const choice = choices.find(choice => choice.id === id)
+        if (!choice) throw new Error('Unknown coverage')
+        return choice
+      })
+      resolveElectionYear(req.query.electionYear)
+      // Until a multi-search connector exists, combined metrics are explicitly
+      // simulated rather than silently returning an unfiltered national feed.
+      return res.json(createCombinedDashboard({ kind: kind as 'region' | 'locality' | 'party-list', areas }))
+    } catch {
+      return res.status(400).json({ error: 'Unknown coverage selection or unsupported election year.' })
+    }
   }
 
   let electionYear: number

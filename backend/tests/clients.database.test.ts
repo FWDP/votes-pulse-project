@@ -23,9 +23,15 @@ test('onboards all coverage types, authenticates client workspaces, and rolls ba
     process.env.NODE_ENV = 'production'
     const db = await import('../src/db')
     closeDatabase = db.close
-    for (const file of ['001_init.sql', '002_add_password.sql', '013_web_auth.sql', '014_client_onboarding.sql']) {
+    for (const file of ['001_init.sql', '002_add_password.sql', '013_web_auth.sql', '014_client_onboarding.sql', '015_client_multi_coverage.sql']) {
+      if (file === '015_client_multi_coverage.sql') {
+        await db.query(`INSERT INTO users (id,username,email,status,coverage_scope,coverage_code,coverage_value,home_location)
+          VALUES ('legacy-user','legacy-user','legacy@example.test','active','locality','1380900000','Navotas','Navotas')`)
+      }
       await db.query(await readFile(new URL(`../db/migrations/${file}`, import.meta.url), 'utf8'))
     }
+    const legacy = await db.query("SELECT coverage_assignments FROM users WHERE id='legacy-user'")
+    assert.deepEqual(legacy.rows[0].coverage_assignments, [{ id: '1380900000', label: 'Navotas', regionCode: '1300000000' }])
     const password = 'test-only-client-password'
     await db.query("INSERT INTO tenants (id,slug,name,status) VALUES ('admin-tenant','admin','Platform','active')")
     await db.query("INSERT INTO users (id,username,email,display_name,status,password_hash) VALUES ('admin-user','platform-admin','platform@example.test','Platform Admin','active',$1)", [await bcrypt.hash(password, 4)])
@@ -44,9 +50,9 @@ test('onboards all coverage types, authenticates client workspaces, and rolls ba
     const headers = { authorization: `Bearer ${admin.token}`, 'content-type': 'application/json' }
     const party = getClientCoverageOptions().partyLists[0]
     const inputs = [
-      { coverageKind: 'region', coverageCode: '0300000000' },
-      { coverageKind: 'locality', coverageCode: '1381300000' },
-      { coverageKind: 'party-list', partyListId: party.id, electionYear: party.electionYear },
+      { coverageKind: 'region', coverageCodes: ['0300000000', '1300000000'] },
+      { coverageKind: 'locality', coverageCodes: ['1381300000', '0301411000'] },
+      { coverageKind: 'party-list', partyListIds: getClientCoverageOptions().partyLists.slice(0, 2).map(item => item.id), electionYear: party.electionYear },
     ]
     const tenantIds = new Set<string>()
     for (const [index, coverage] of inputs.entries()) {
@@ -55,12 +61,14 @@ test('onboards all coverage types, authenticates client workspaces, and rolls ba
       assert.equal(response.status, 201)
       const client = await response.json()
       assert.equal(client.username, input.username)
+      assert.equal(client.coverageAssignments.length, 2)
       assert.equal('password' in client, false)
       assert.equal('passwordHash' in client, false)
       tenantIds.add(client.tenantId)
       const session = await createWebSession(input.username.toUpperCase(), password)
       assert.equal(session.user.isSuperadmin, false)
       assert.equal(session.user.coverageScope, coverage.coverageKind)
+      assert.deepEqual(session.user.coverageAssignments, client.coverageAssignments)
       assert.equal(session.tenant?.id, client.tenantId)
       assert.equal(session.workspace?.id, client.workspaceId)
       assert.deepEqual(await getWebSession(session.token), session)

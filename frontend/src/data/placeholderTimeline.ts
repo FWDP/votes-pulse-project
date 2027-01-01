@@ -44,7 +44,20 @@ const formatLabel = (date: Date, unit: 'day' | 'week' | 'month') =>
 export const getPlaceholderTimeline = (
     geography: GeographySelection,
     period: string,
-) => {
+): { points: TimelinePoint[]; intervalLabel: string; events: TimelinePoint[] } => {
+    if (geography.coverage?.areas.length) {
+        const snapshots = geography.coverage.areas.map(area => getPlaceholderTimeline({
+            region: geography.coverage!.kind === 'region' ? area.id : area.regionCode ?? '',
+            locality: geography.coverage!.kind === 'locality' ? area.id : '', province: area.provinceCode ?? '', district: '',
+        }, period))
+        const points: TimelinePoint[] = snapshots[0].points.map((point, index) => {
+            const items = snapshots.map(data => data.points[index])
+            const volume = items.reduce((sum, item) => sum + item.volume, 0)
+            const weighted = (key: 'sentiment' | 'negative' | 'netScore') => Math.round(items.reduce((sum, item) => sum + item[key] * item.volume, 0) / volume)
+            return { ...point, volume, sentiment: weighted('sentiment'), negative: weighted('negative'), netScore: weighted('netScore') }
+        })
+        return { points, intervalLabel: snapshots[0].intervalLabel, events: points.filter(point => point.event) }
+    }
     const config = PERIOD_CONFIG[period as keyof typeof PERIOD_CONFIG] ?? PERIOD_CONFIG['30d']
     const seed = hashString([
         geography.region || 'national',

@@ -98,12 +98,16 @@ export default function OverviewContent() {
         {
             severity,
             area: election.coverageMode === 'administrative'
+                && !geography.coverage
                 ? selectedArea ?? undefined
                 : undefined,
             electionYear: election.electionYear,
             coverageMode: election.coverageMode,
             legislativeDistrictId: election.legislativeDistrictId || undefined,
             partyListId: election.partyListId || undefined,
+            partyListIds: election.partyListIds,
+            coverageKind: geography.coverage?.kind,
+            coverageCodes: geography.coverage?.kind !== 'party-list' ? geography.coverage?.areas.map(area => area.id) : undefined,
         },
         geography,
     );

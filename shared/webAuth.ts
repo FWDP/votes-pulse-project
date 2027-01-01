@@ -1,3 +1,5 @@
+import type { CoverageAssignment } from './clients'
+
 export interface WebUser {
   id: string
   displayName: string
@@ -13,6 +15,7 @@ export interface WebUser {
   regionCode?: string
   partyListId?: string
   electionYear?: number
+  coverageAssignments?: CoverageAssignment[]
 }
 
 export interface WebSession {

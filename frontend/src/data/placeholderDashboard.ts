@@ -1,12 +1,15 @@
 import { Building2, Clock4, Code, Cross, Database, MapPin, Sprout } from "lucide-react";
 import type { DashboardData, IssueItem, SourceItem, QuickIssue, AreaItem, SentimentItem } from "../types/dashboard";
 import type { KPICardProps } from "../components/dashboard/KPICard";
+import type { GeographySelection } from '../types/geography'
+import { geographyForAssignment } from '../utils/geography'
 
 export type PlaceholderScope = {
   region?: string;
   province?: string;
   district?: string;
   locality?: string;
+  coverage?: GeographySelection['coverage'];
 };
 
 const REGION_LABELS: Record<string, string> = {
@@ -30,6 +33,9 @@ const getPlaceholderScopeLabel = (scope?: PlaceholderScope) => {
   if (scope?.locality && LOCALITY_LABELS[scope.locality]) return LOCALITY_LABELS[scope.locality];
   if (scope?.province && PROVINCE_LABELS[scope.province]) return PROVINCE_LABELS[scope.province];
   if (scope?.region && REGION_LABELS[scope.region]) return REGION_LABELS[scope.region];
+  if (scope?.locality) return 'Selected city / municipality';
+  if (scope?.province) return 'Selected province';
+  if (scope?.region) return 'Selected region';
   return "National coverage";
 };
 
@@ -41,6 +47,7 @@ const getPlaceholderType = (scope?: PlaceholderScope) => {
 };
 
 export const createPlaceholderDashboard = (scope?: PlaceholderScope): DashboardData => {
+  if (scope?.coverage?.areas.length) return createCombinedDashboard(scope.coverage)
   const scopeLabel = getPlaceholderScopeLabel(scope);
   const areaType = getPlaceholderType(scope);
 
@@ -119,6 +126,24 @@ export const createPlaceholderDashboard = (scope?: PlaceholderScope): DashboardD
     quickIssues,
   };
 };
+
+export function createCombinedDashboard(coverage: NonNullable<GeographySelection['coverage']>): DashboardData {
+  const snapshots = coverage.areas.map(area => createPlaceholderDashboard(geographyForAssignment(coverage.kind, area)))
+  const totalMentions = snapshots.reduce((sum, data) => sum + data.totalMentions, 0)
+  const weighted = (name: SentimentItem['name']) => Math.round(snapshots.reduce((sum, data) =>
+    sum + (data.sentiment.find(item => item.name === name)?.value ?? 0) * data.totalMentions, 0) / totalMentions)
+  const positive = weighted('Positive'), neutral = weighted('Neutral')
+  const first = snapshots[0]
+  return {
+    ...first, simulation: true, totalMentions, positiveSentiment: positive,
+    uniqueContributors: null, activeLocations: coverage.kind === 'party-list' ? null : coverage.areas.length,
+    sentiment: [{ name: 'Positive', value: positive }, { name: 'Neutral', value: neutral }, { name: 'Negative', value: 100 - positive - neutral }],
+    areas: snapshots.map((data, index) => ({ ...data.areas[0], id: coverage.areas[index].id, name: coverage.areas[index].label })),
+    issues: first.issues.map(item => ({ ...item, mentions: snapshots.reduce((sum, data) => sum + (data.issues.find(value => value.name === item.name)?.mentions ?? 0), 0) })),
+    sources: first.sources.map(item => ({ ...item, mentions: snapshots.reduce((sum, data) => sum + (data.sources.find(value => value.id === item.id)?.mentions ?? 0), 0) })),
+    quickIssues: first.quickIssues.map(item => ({ ...item, mentions: snapshots.reduce((sum, data) => sum + (data.quickIssues.find(value => value.id === item.id)?.mentions ?? 0), 0) })),
+  }
+}
 
 export const placeholderDashboard: DashboardData = createPlaceholderDashboard();
 

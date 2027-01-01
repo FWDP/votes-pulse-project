@@ -6,6 +6,7 @@ import {
 
 import type { DashboardData } from "../types/dashboard";
 import { getApiUrl } from '../utils/getApiUrl'
+import type { ClientCoverageKind } from '../../../shared/clients'
 
 import {
   createPlaceholderDashboard,
@@ -28,6 +29,9 @@ export interface DashboardFilters {
   coverageMode?: 'administrative' | 'legislative';
   legislativeDistrictId?: string;
   partyListId?: string;
+  partyListIds?: string[];
+  coverageKind?: ClientCoverageKind;
+  coverageCodes?: string[];
 }
 
 export function useDashboard(
@@ -72,6 +76,11 @@ export function useDashboard(
         if (filters?.coverageMode) params.set('coverageMode', filters.coverageMode)
         if (filters?.legislativeDistrictId) params.set('legislativeDistrictId', filters.legislativeDistrictId)
         if (filters?.partyListId) params.set('partyListId', filters.partyListId)
+        if (filters?.partyListIds?.length) params.set('partyListIds', filters.partyListIds.join(','))
+        if (filters?.coverageCodes?.length && filters.coverageKind) {
+          params.set('coverageKind', filters.coverageKind)
+          params.set('coverageCodes', filters.coverageCodes.join(','))
+        }
 
         const response = await fetch(getApiUrl(`/api/dashboard?${params.toString()}`));
 
@@ -86,7 +95,7 @@ export function useDashboard(
 
         setData(responseData);
 
-        setUsingPlaceholder(false);
+        setUsingPlaceholder(Boolean(responseData.simulation));
       } catch (error) {
         console.error(
           "Dashboard API error:",
@@ -109,7 +118,7 @@ export function useDashboard(
       } finally {
         setLoading(false);
       }
-    }, [start, end, filters?.severity, filters?.area, filters?.electionYear, filters?.coverageMode, filters?.legislativeDistrictId, filters?.partyListId, placeholderScope?.region, placeholderScope?.province, placeholderScope?.district, placeholderScope?.locality]);
+    }, [start, end, filters?.severity, filters?.area, filters?.electionYear, filters?.coverageMode, filters?.legislativeDistrictId, filters?.partyListId, filters?.partyListIds?.join(','), filters?.coverageKind, filters?.coverageCodes?.join(','), placeholderScope?.coverage, placeholderScope?.region, placeholderScope?.province, placeholderScope?.district, placeholderScope?.locality]);
 
   useEffect(() => {
     void loadDashboard();

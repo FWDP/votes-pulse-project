@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import type { PSGCDataset } from '../types/elections'
 import { getNCRBoundaryData } from '../services/ncrBoundaries.service'
+import { getCombinedAdministrativeBoundaries } from '../services/administrativeBoundaries.service'
 
 const router = Router()
 
@@ -618,6 +619,9 @@ const getBoundaryData = async (
 ): Promise<GeoJsonFeatureCollection> => {
     const ncrBoundaries = getNCRBoundaryData({ region, district, locality })
     if (ncrBoundaries) return ncrBoundaries
+    if (region && (locality || (!province && !district))) {
+        return getCombinedAdministrativeBoundaries(locality ? 'locality' : 'region', [locality ?? region])
+    }
 
     const url = region
         ? new URL(
@@ -733,6 +737,28 @@ router.get(
         const province = request.query.province
         const district = request.query.district
         const locality = request.query.locality
+
+        if (request.query.coverageCodes !== undefined) {
+            const kind = request.query.coverageKind
+            const raw = request.query.coverageCodes
+            if (typeof raw !== 'string' || !raw || (kind !== 'region' && kind !== 'locality') || region || province || district || locality) {
+                return response.status(400).json({ message: 'Invalid combined boundary selection' })
+            }
+            const codes = [...new Set(raw.split(','))]
+            if (codes.length > 2000 || codes.some(code => !isPSGCCode(code))) {
+                return response.status(400).json({ message: 'Invalid coverage PSGC codes' })
+            }
+            // Validate types against the same canonical reference as onboarding.
+            const known = new Set(extractPSGCData(getLocalPSGCData(kind === 'region' ? 'regions' : 'municipalities', { page_size: '10000' })).map(record => record.code))
+            if (codes.some(code => !known.has(code))) return response.status(400).json({ message: 'Unknown coverage area or mismatched coverage type' })
+            try {
+                const payload = await getCombinedAdministrativeBoundaries(kind, codes)
+                setGeographyCacheHeader(response)
+                return response.json(payload)
+            } catch {
+                return response.status(502).json({ message: 'Boundary snapshot does not cover every selected area' })
+            }
+        }
 
         if (region !== undefined && !isPSGCCode(region)) {
             return response.status(400).json({

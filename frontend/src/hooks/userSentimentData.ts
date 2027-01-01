@@ -5,6 +5,7 @@ import type { SentimentData, TopicSentiment, UserSentimentData } from '../types/
 import { Building2, GraduationCap, Hospital, Pyramid, Siren, Sprout, Waves, Trees, Landmark, Users, UtilityPole, Fish } from 'lucide-react'
 
 import { getPlaceholderSentiment, } from '../data/placeholderSentiment'
+import { expandCoverage } from '../utils/geography'
 
 /**
  * Overall placeholder sentiment.
@@ -492,6 +493,24 @@ export function getUserSentimentData(
     geography: GeographySelection,
     period: string,
 ): UserSentimentData {
+    if (geography.coverage?.areas.length) {
+        const snapshots = expandCoverage(geography).map(scope => getUserSentimentData(scope, period))
+        const weights = snapshots.map(data => data.topics.reduce((sum, topic) => sum + topic.mentions, 0))
+        const total = weights.reduce((sum, value) => sum + value, 0)
+        const positive = Math.round(snapshots.reduce((sum, data, index) => sum + data.sentiment.positive * weights[index], 0) / total)
+        const negative = Math.round(snapshots.reduce((sum, data, index) => sum + data.sentiment.negative * weights[index], 0) / total)
+        return {
+            isPlaceholder: true, sentiment: { positive, negative, neutral: 100 - positive - negative },
+            topics: snapshots[0].topics.map(topic => {
+                const items = snapshots.map(data => data.topics.find(item => item.id === topic.id)!)
+                const mentions = items.reduce((sum, item) => sum + item.mentions, 0)
+                const positive = Math.round(items.reduce((sum, item) => sum + item.positive * item.mentions, 0) / mentions)
+                const negative = Math.round(items.reduce((sum, item) => sum + item.negative * item.mentions, 0) / mentions)
+                return { ...topic, mentions, positive, negative, neutral: 100 - positive - negative,
+                    momentum: topic.momentum.map((_, index) => items.reduce((sum, item) => sum + item.momentum[index], 0)) }
+            }),
+        }
+    }
     const sentiment =
         createOverallSentiment(
             geography,

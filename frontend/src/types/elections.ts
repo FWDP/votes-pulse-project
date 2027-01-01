@@ -9,6 +9,7 @@ export interface ElectionSelection {
     coverageMode: CoverageMode
     legislativeDistrictId: string
     partyListId: string
+    partyListIds?: string[]
 }
 
 export interface CoverageSelection {

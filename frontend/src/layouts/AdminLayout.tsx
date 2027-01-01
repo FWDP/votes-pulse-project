@@ -4,6 +4,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react'
 import Sidebar from '../components/Sidebar'
 
 export default function AdminLayout() {
+  const [isMobile, setIsMobile] = useState(() => typeof window !== 'undefined' && window.matchMedia('(max-width: 760px)').matches)
   const [collapsed, setCollapsed] = useState<boolean>(() => {
     try {
       return localStorage.getItem('adminSidebarCollapsed') === '1'
@@ -11,25 +12,33 @@ export default function AdminLayout() {
       return false
     }
   })
+  const sidebarCollapsed = collapsed || isMobile
+
+  useEffect(() => {
+    const media = window.matchMedia('(max-width: 760px)')
+    const update = () => setIsMobile(media.matches)
+    media.addEventListener('change', update)
+    return () => media.removeEventListener('change', update)
+  }, [])
 
   useEffect(() => {
     const root = document.querySelector('.app-shell')
     if (root) {
-      if (collapsed) root.classList.add('collapsed')
+      if (sidebarCollapsed) root.classList.add('collapsed')
       else root.classList.remove('collapsed')
     }
     try { localStorage.setItem('adminSidebarCollapsed', collapsed ? '1' : '0') } catch (e) { }
 
     try {
-      if (root) (root as HTMLElement).style.setProperty('--sidebar-width', collapsed ? '80px' : '246px')
+      if (root) (root as HTMLElement).style.setProperty('--sidebar-width', sidebarCollapsed ? '80px' : '246px')
     } catch (e) { }
-  }, [collapsed])
+  }, [collapsed, sidebarCollapsed])
 
   return (
-    <div className="app-shell theme-votes">
-      <Sidebar variant="admin" collapsed={collapsed} setCollapsed={setCollapsed} />
+    <div className="app-shell theme-votes admin-shell">
+      <Sidebar variant="admin" collapsed={sidebarCollapsed} setCollapsed={setCollapsed} />
       <main className="flex-1 overflow-auto page">
-        <button
+        {!isMobile && <button
           className="content-toggle text-slate-300 bg-slate-700"
           aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
           aria-pressed={collapsed}
@@ -41,7 +50,7 @@ export default function AdminLayout() {
           }}
         >
           {collapsed ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}
-        </button>
+        </button>}
         <Outlet />
       </main>
     </div>

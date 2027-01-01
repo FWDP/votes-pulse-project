@@ -8,9 +8,14 @@ import type { WebUser } from '../../../shared/webAuth'
 
 export function applyAssignedPartyList(selection: ElectionSelection, user?: Partial<WebUser>): ElectionSelection {
     if (!user || user.isSuperadmin || user.coverageScope !== 'party-list' || !user.partyListId) return selection
+    const assignments = user.coverageAssignments ?? []
+    if (assignments.length > 1 && !assignments.some(item => item.id === selection.partyListId)) {
+        return { electionYear: user.electionYear ?? DEFAULT_ELECTION_SELECTION.electionYear,
+            coverageMode: 'administrative', legislativeDistrictId: '', partyListId: '', partyListIds: assignments.map(item => item.id) }
+    }
     return {
         electionYear: user.electionYear ?? DEFAULT_ELECTION_SELECTION.electionYear,
-        coverageMode: 'administrative', legislativeDistrictId: '', partyListId: user.partyListId,
+        coverageMode: 'administrative', legislativeDistrictId: '', partyListId: assignments.some(item => item.id === selection.partyListId) ? selection.partyListId : user.partyListId,
     }
 }
 

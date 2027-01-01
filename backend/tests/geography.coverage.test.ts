@@ -42,6 +42,7 @@ test('completes NCR coverage when PSA returns only Manila subdistricts and Pater
         }
         // The shared map endpoint must work without contacting token-protected GeoRisk.
         for (const [query, expected] of [
+            ['coverageKind=locality&coverageCodes=1380600000,1381300000', 2],
             ['region=1300000000', 17],
             ['region=1300000000&district=133900000', 1],
             ['region=1300000000&district=137400000', 5],
@@ -57,6 +58,11 @@ test('completes NCR coverage when PSA returns only Manila subdistricts and Pater
             assert.equal(map.features.length, expected)
             assert.ok(map.features.every((feature: { geometry: unknown }) => feature.geometry))
         }
+        for (const query of [
+            'coverageKind=locality&coverageCodes=1300000000',
+            'coverageKind=region&coverageCodes=1381300000',
+            'coverageKind=locality&coverageCodes=invalid',
+        ]) assert.equal((await originalFetch(`http://127.0.0.1:${address.port}/api/geography/boundaries?${query}`)).status, 400)
     } finally {
         globalThis.fetch = originalFetch
         if (originalToken === undefined) delete process.env.PSA_PSGC_TOKEN

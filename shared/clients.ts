@@ -1,5 +1,14 @@
 export type ClientCoverageKind = 'region' | 'locality' | 'party-list'
 
+export interface CoverageAssignment {
+  id: string
+  label: string
+  regionCode?: string
+  provinceCode?: string
+  electionYear?: number
+  geographicLevel?: string
+}
+
 export interface ClientOnboardingInput {
   clientName: string
   displayName: string
@@ -8,7 +17,9 @@ export interface ClientOnboardingInput {
   password: string
   coverageKind: ClientCoverageKind
   coverageCode?: string
+  coverageCodes?: string[]
   partyListId?: string
+  partyListIds?: string[]
   electionYear?: number
 }
 
@@ -23,6 +34,7 @@ export interface ClientSummary {
   username: string
   coverageKind: ClientCoverageKind
   coverageLabel: string
+  coverageAssignments: CoverageAssignment[]
   createdAt: string
 }
 

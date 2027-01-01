@@ -5,7 +5,7 @@ import bcrypt from 'bcryptjs'
 import { dbEnabled, query, runDatabaseTransaction } from '../db'
 import { DEFAULT_ELECTION_YEAR, getPartyList, listPartyLists } from './elections.service'
 import type { PSGCDataset } from '../types/elections'
-import type { ClientCoverageOptions, ClientOnboardingInput, ClientSummary } from '../../../shared/clients'
+import type { ClientCoverageOptions, ClientOnboardingInput, ClientSummary, CoverageAssignment } from '../../../shared/clients'
 
 export class ClientOnboardingError extends Error {
   constructor(message: string, readonly status = 400) { super(message) }
@@ -53,31 +53,53 @@ export function validateClientOnboarding(value: unknown) {
     throw new ClientOnboardingError('Initial password must contain at least 12 characters and at most 72 UTF-8 bytes.')
   }
   const common = { clientName, displayName, email, username, password: input.password, coverageKind: input.coverageKind }
-  if (input.coverageKind === 'party-list') {
-    if (typeof input.partyListId !== 'string' || input.electionYear !== DEFAULT_ELECTION_YEAR || input.coverageCode) {
-      throw new ClientOnboardingError('Select a party-list organization and its election year; geographic coverage must be empty.')
+  const coverageLabel = (assignments: CoverageAssignment[]) => assignments.length === 1 ? assignments[0].label
+    : `${assignments.length} assigned ${input.coverageKind === 'region' ? 'regions' : input.coverageKind === 'locality' ? 'cities / municipalities' : 'party-list organizations'}`
+  const selectionIds = (multiple: unknown, single: unknown): string[] => {
+    if (multiple !== undefined && single !== undefined) throw new ClientOnboardingError('Supply either a selection list or a single selection, not both.')
+    const values = multiple ?? (single === undefined ? [] : [single])
+    if (!Array.isArray(values) || values.length === 0 || values.length > 2000 || values.some(id => typeof id !== 'string' || !id || id.length > 160)) {
+      throw new ClientOnboardingError('Select at least one valid coverage option (maximum 2,000 selections).')
     }
-    const party = getPartyList(input.partyListId, input.electionYear)
-    if (!party) throw new ClientOnboardingError('Unknown party-list organization.')
+    return [...new Set(values)] as string[]
+  }
+  if (input.coverageKind === 'party-list') {
+    if (input.electionYear !== DEFAULT_ELECTION_YEAR || input.coverageCode !== undefined || input.coverageCodes !== undefined) {
+      throw new ClientOnboardingError('Select party-list organizations and their election year; geographic coverage must be empty.')
+    }
+    const assignments: CoverageAssignment[] = selectionIds(input.partyListIds, input.partyListId).map(id => {
+      const party = getPartyList(id, input.electionYear)
+      if (!party) throw new ClientOnboardingError('Unknown party-list organization.')
+      return { id: party.id, label: party.acronym || party.officialName, electionYear: party.electionYear }
+    })
     return {
       ...common, coverageKind: 'party-list' as const, coverageScope: 'party-list',
-      coverageLabel: party.acronym || party.officialName, coverageCode: null,
-      regionCode: null, provinceCode: null, partyListId: party.id, electionYear: party.electionYear,
+      coverageLabel: coverageLabel(assignments), coverageCode: null,
+      coverageAssignments: assignments,
+      regionCode: null, provinceCode: null, partyListId: assignments[0].id, electionYear: input.electionYear,
       licenseTier: 'provincial-partylist',
     }
   }
   if (input.coverageKind !== 'region' && input.coverageKind !== 'locality') throw new ClientOnboardingError('Select regional, city/municipality, or party-list coverage.')
-  const unit = typeof input.coverageCode === 'string' ? units.get(input.coverageCode) : undefined
-  if (!unit || (input.coverageKind === 'region' ? unit.type !== 'region' : !['city', 'municipality'].includes(unit.type))) {
-    throw new ClientOnboardingError('Select a valid PSGC area for the coverage type.')
-  }
-  if (input.partyListId || input.electionYear != null) throw new ClientOnboardingError('Party-list settings are only allowed for party-list coverage.')
-  const parent = units.get(unit.parentCode)
+  if (input.partyListId !== undefined || input.partyListIds !== undefined || input.electionYear != null) throw new ClientOnboardingError('Party-list settings are only allowed for party-list coverage.')
+  const assignments: CoverageAssignment[] = selectionIds(input.coverageCodes, input.coverageCode).map(id => {
+    const unit = units.get(id)
+    if (!unit || (input.coverageKind === 'region' ? unit.type !== 'region' : !['city', 'municipality'].includes(unit.type))) {
+      throw new ClientOnboardingError('Select valid PSGC areas for the coverage type.')
+    }
+    const parent = units.get(unit.parentCode)
+    return {
+      id: unit.code, label: unit.name, regionCode: `${unit.code.slice(0, 2)}00000000`,
+      geographicLevel: unit.type === 'region' ? 'reg' : unit.type === 'municipality' ? 'mun' : 'city',
+      ...(parent?.type === 'province' ? { provinceCode: parent.code } : {}),
+    }
+  })
   return {
     ...common, coverageKind: input.coverageKind, coverageScope: input.coverageKind,
-    coverageLabel: unit.name, coverageCode: unit.code,
-    regionCode: `${unit.code.slice(0, 2)}00000000`,
-    provinceCode: parent?.type === 'province' ? parent.code : null,
+    coverageLabel: coverageLabel(assignments), coverageCode: assignments[0].id,
+    coverageAssignments: assignments,
+    regionCode: assignments[0].regionCode!,
+    provinceCode: assignments[0].provinceCode ?? null,
     partyListId: null, electionYear: null,
     licenseTier: input.coverageKind === 'region' ? 'national' : 'city-district-municipality',
   }
@@ -88,11 +110,12 @@ const summary = (row: Record<string, any>): ClientSummary => ({
   workspaceId: row.workspace_id, userId: row.user_id, displayName: row.display_name,
   email: row.email, username: row.username, coverageKind: row.coverage_kind,
   coverageLabel: row.coverage_value, createdAt: new Date(row.created_at).toISOString(),
+  coverageAssignments: row.coverage_assignments,
 })
 
 export async function listClients(): Promise<ClientSummary[]> {
   if (!dbEnabled) throw new ClientOnboardingError('Client onboarding requires a configured database.', 503)
-  const { rows } = await query(`SELECT c.*, t.name AS client_name, u.display_name, u.email, u.username, u.coverage_value
+  const { rows } = await query(`SELECT c.*, t.name AS client_name, u.display_name, u.email, u.username, u.coverage_value, u.coverage_assignments
     FROM clients c JOIN tenants t ON t.id = c.tenant_id JOIN users u ON u.id = c.user_id
     ORDER BY c.created_at DESC, c.id`)
   return rows.map(summary)
@@ -109,10 +132,10 @@ export async function createClient(value: unknown, createdBy: string): Promise<C
     return await runDatabaseTransaction(async client => {
       await client.query('INSERT INTO tenants (id, slug, name, status) VALUES ($1, $2, $3, $4)', [tenantId, slug, input.clientName, 'active'])
       await client.query(`INSERT INTO users (id, username, email, display_name, status, password_hash,
-        license_tier, home_location, coverage_scope, coverage_value, coverage_code, province_code, region_code, party_list_id, election_year)
-        VALUES ($1,$2,$3,$4,'active',$5,$6,$7,$8,$7,$9,$10,$11,$12,$13)`,
+        license_tier, home_location, coverage_scope, coverage_value, coverage_code, province_code, region_code, party_list_id, election_year, coverage_assignments)
+        VALUES ($1,$2,$3,$4,'active',$5,$6,$7,$8,$7,$9,$10,$11,$12,$13,$14)`,
       [userId, input.username, input.email, input.displayName, passwordHash, input.licenseTier,
-        input.coverageLabel, input.coverageScope, input.coverageCode, input.provinceCode, input.regionCode, input.partyListId, input.electionYear])
+        input.coverageLabel, input.coverageScope, input.coverageCode, input.provinceCode, input.regionCode, input.partyListId, input.electionYear, JSON.stringify(input.coverageAssignments)])
       await client.query('INSERT INTO workspaces (id, tenant_id, slug, name, product) VALUES ($1,$2,$3,$4,$5)',
         [workspaceId, tenantId, 'sentiment', `${input.clientName} workspace`, 'votes'])
       // Client administrators cannot provision other tenants or become platform superadmins.
@@ -124,6 +147,7 @@ export async function createClient(value: unknown, createdBy: string): Promise<C
         id, clientName: input.clientName, tenantId, workspaceId, userId,
         displayName: input.displayName, email: input.email, username: input.username,
         coverageKind: input.coverageKind, coverageLabel: input.coverageLabel,
+        coverageAssignments: input.coverageAssignments,
         createdAt: new Date(rows[0].created_at).toISOString(),
       }
     })

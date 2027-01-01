@@ -9,6 +9,7 @@ const { getClientCoverageOptions, validateClientOnboarding } = await import('../
 const { createWebSession } = await import('../src/services/webSessions.service')
 const { default: router } = await import('../src/routes/clients')
 const { default: adminRouter } = await import('../src/routes/admin')
+const { default: dashboardRouter } = await import('../src/routes/dashboard')
 
 const base = { clientName: 'New client', displayName: 'Client Admin', email: 'admin@client.test', username: 'client-admin', password: 'client-test-password' }
 
@@ -44,11 +45,28 @@ test('rejects invalid coverage, mismatched types, invalid credentials and bcrypt
     { coverageKind: 'region', coverageCode: '0300000000', password: 'é'.repeat(37) },
     { coverageKind: 'region', coverageCode: '0300000000', email: 'invalid' },
     { coverageKind: 'region', coverageCode: '0300000000', username: 'has spaces' },
+    { coverageKind: 'region', coverageCodes: [] },
+    { coverageKind: 'region', coverageCodes: ['0300000000', '1381300000'] },
+    { coverageKind: 'region', coverageCodes: ['0300000000'], coverageCode: '1300000000' },
+    { coverageKind: 'locality', coverageCodes: '1381300000' },
+    { coverageKind: 'party-list', partyListIds: [], electionYear: 2025 },
+    { coverageKind: 'party-list', partyListIds: ['unknown'], electionYear: 2025 },
   ]) assert.throws(() => validateClientOnboarding({ ...base, ...extra }))
 })
 
+test('validates and deduplicates multiple assignments across regions and party-list organizations', () => {
+  const region = validateClientOnboarding({ ...base, coverageKind: 'region', coverageCodes: ['0300000000', '1300000000', '0300000000'] })
+  assert.equal(region.coverageAssignments.length, 2)
+  const locality = validateClientOnboarding({ ...base, coverageKind: 'locality', coverageCodes: ['1381300000', '0301411000'] })
+  assert.deepEqual(locality.coverageAssignments.map(area => area.regionCode), ['1300000000', '0300000000'])
+  assert.equal(locality.coverageAssignments[1].provinceCode, '0301400000')
+  const partyListIds = getClientCoverageOptions().partyLists.slice(0, 2).map(item => item.id)
+  const party = validateClientOnboarding({ ...base, coverageKind: 'party-list', partyListIds, electionYear: 2025 })
+  assert.deepEqual(party.coverageAssignments.map(area => area.id), partyListIds)
+})
+
 test('onboarding API requires a real superadmin browser session even in development', async () => {
-  const app = express(); app.use(express.json()); app.use('/clients', router); app.use('/admin', adminRouter)
+  const app = express(); app.use(express.json()); app.use('/clients', router); app.use('/admin', adminRouter); app.use('/dashboard', dashboardRouter)
   const server = app.listen(0, '127.0.0.1')
   await new Promise<void>(resolve => server.once('listening', resolve))
   const address = server.address()
@@ -67,6 +85,22 @@ test('onboarding API requires a real superadmin browser session even in developm
       assert.equal((await fetch(url, { method, headers: memberHeaders, ...(method === 'POST' ? { body: JSON.stringify({ isSuperadmin: true }) } : {}) })).status, 403)
     }
     const headers = { authorization: `Bearer ${admin.token}`, 'content-type': 'application/json' }
+    const dashboard = `http://127.0.0.1:${address.port}/dashboard?start=2027-01-01&end=2027-01-31&`
+    const combined = await fetch(dashboard + 'coverageKind=locality&coverageCodes=1381300000,0301411000')
+    assert.equal(combined.status, 200)
+    const metrics = await combined.json()
+    assert.equal(metrics.simulation, true)
+    assert.deepEqual(metrics.areas.map((area: { id: string }) => area.id), ['1381300000', '0301411000'])
+    const partyIds = getClientCoverageOptions().partyLists.slice(0, 2).map(party => party.id)
+    const parties = await fetch(dashboard + 'partyListIds=' + partyIds.join(','))
+    assert.equal(parties.status, 200)
+    assert.equal((await parties.json()).areas.length, 2)
+    for (const query of [
+      'coverageKind=region&coverageCodes=1381300000',
+      'coverageKind=locality&coverageCodes=unknown',
+      'partyListIds=unknown',
+      'coverageKind=region&coverageCodes=1300000000&area=national',
+    ]) assert.equal((await fetch(dashboard + query)).status, 400)
     const options = await fetch(url + '/options', { headers })
     assert.equal(options.status, 200)
     assert.equal(options.headers.get('cache-control'), 'no-store')

@@ -6,7 +6,9 @@ import {
 } from '../config/licenseTiers'
 import type { GeographySelection } from '../types/geography'
 import type { WebSession } from '../../../shared/webAuth'
+import type { CoverageAssignment } from '../../../shared/clients'
 import { createWebSession, getWebSession, revokeWebSession } from '../services/authApi'
+import { geographyForAssignment, isSameGeography } from '../utils/geography'
 
 export type TestUser = {
   id: string
@@ -22,6 +24,7 @@ export type TestUser = {
   regionCode?: string
   partyListId?: string
   electionYear?: number
+  coverageAssignments?: CoverageAssignment[]
 }
 
 export const TEST_USERS: TestUser[] = [
@@ -146,6 +149,10 @@ export const getCoverageLabel = (user?: Partial<TestUser>) => {
 }
 
 export const getAssignedGeographySelection = (user?: Partial<TestUser>): GeographySelection => {
+  if (!user?.isSuperadmin && (user?.coverageAssignments?.length ?? 0) > 1 &&
+      (user?.coverageScope === 'region' || user?.coverageScope === 'locality' || user?.coverageScope === 'party-list')) {
+    return { region: '', province: '', district: '', locality: '', coverage: { kind: user.coverageScope, areas: user.coverageAssignments! } }
+  }
   if (
     !user?.homeLocation ||
     user.isSuperadmin ||
@@ -227,6 +234,13 @@ export const hasCoverageLock = (user?: Partial<TestUser>) => Boolean(
   !user?.isSuperadmin &&
   (getUserLicenseTier(user) !== 'national' || user.coverageScope === 'region'),
 )
+
+export function isWithinAssignedCoverage(user: Partial<TestUser>, geography: GeographySelection): boolean {
+  if (isSameGeography(geography, getAssignedGeographySelection(user))) return true
+  if ((user.coverageScope === 'region' || user.coverageScope === 'locality' || user.coverageScope === 'party-list') &&
+      user.coverageAssignments?.some(area => isSameGeography(geography, geographyForAssignment(user.coverageScope as 'region' | 'locality' | 'party-list', area)))) return true
+  return false
+}
 
 const AuthContext = createContext<any>(null)
 const SESSION_TOKEN_KEY = 'votes-session-token'

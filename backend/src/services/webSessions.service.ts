@@ -26,6 +26,7 @@ const databaseWebUser = (row: Record<string, any>): WebUser => ({
   ...(row.region_code != null && { regionCode: row.region_code }),
   ...(row.party_list_id != null && { partyListId: row.party_list_id }),
   ...(row.election_year != null && { electionYear: row.election_year }),
+  ...(Array.isArray(row.coverage_assignments) && { coverageAssignments: row.coverage_assignments }),
 })
 
 const sessionWorkspace = (row: Record<string, any>) => ({

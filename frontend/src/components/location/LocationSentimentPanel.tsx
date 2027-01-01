@@ -25,6 +25,7 @@ import {
 } from '../../data/placeholderLocationMetrics'
 import {
     getAssignedGeographySelection,
+    isWithinAssignedCoverage,
     useAuth,
 } from '../../contexts/AuthContext'
 import { isSameGeography } from '../../utils/geography'
@@ -96,7 +97,7 @@ export default function LocationSentimentPanel({
 
     useEffect(() => {
         if (!hasAssignedCoverageLock) return
-        if (!isSameGeography(geography, assignedGeography)) {
+        if (!isWithinAssignedCoverage(user, geography)) {
             onGeographyChange(assignedGeography)
         }
     }, [assignedGeography, geography, hasAssignedCoverageLock, onGeographyChange, user])
@@ -122,6 +123,16 @@ export default function LocationSentimentPanel({
             setError(null)
 
             try {
+                if (geography.coverage && geography.coverage.kind !== 'party-list') {
+                    setScopeName('Combined assigned coverage')
+                    setAdministrativeGroups([])
+                    setUnits(geography.coverage.areas.map(area => ({
+                        code: area.id, area_name: area.label,
+                        geographic_level: area.geographicLevel ?? (geography.coverage!.kind === 'region' ? 'reg' : 'locality'),
+                        reg: Number((area.regionCode ?? area.id).slice(0, 2)),
+                    })))
+                    return
+                }
                 const regions = await getRegions(
                     controller.signal,
                 )
@@ -130,7 +141,7 @@ export default function LocationSentimentPanel({
                 )
 
                 if (!selectedRegion) {
-                    setScopeName('Philippines')
+                    setScopeName(geography.coverage?.kind === 'party-list' ? 'Combined party-list coverage' : 'Philippines')
                     setUnits(sortUnits(regions))
                     setAdministrativeGroups([])
                     return
@@ -407,7 +418,7 @@ export default function LocationSentimentPanel({
     const isLocalityTypeFilter =
         geography.locality === ALL_CITIES_FILTER ||
         geography.locality === ALL_MUNICIPALITIES_FILTER
-    const unitLabel = geography.region
+    const unitLabel = geography.coverage?.kind === 'locality' ? 'Assigned cities and municipalities' : geography.coverage?.kind === 'region' ? 'Assigned regions' : geography.region
         ? geography.locality && !isLocalityTypeFilter
             ? 'Selected LGU'
             : geography.district
@@ -416,7 +427,7 @@ export default function LocationSentimentPanel({
         : 'Administrative regions'
 
     const detailGroups = useMemo(() => {
-        if (geography.region) return administrativeGroups
+        if (geography.region || (geography.coverage && geography.coverage.kind !== 'party-list')) return administrativeGroups
 
         const groupsByIsland = new Map<string, GeographyUnit[]>()
 
@@ -666,7 +677,7 @@ export default function LocationSentimentPanel({
                                 {unitLabel}
                             </p>
                             <p className="mt-1 text-xs text-slate-400">
-                                Names and codes are loaded from the PSA PSGC API.
+                                {geography.coverage && geography.coverage.kind !== 'party-list' ? 'Names and codes use the assigned PSGC reference areas.' : 'Names and codes are loaded from the PSA PSGC API.'}
                             </p>
                         </div>
 

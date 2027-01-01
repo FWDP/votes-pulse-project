@@ -43,6 +43,7 @@ export interface QuickIssue {
 }
 
 export interface DashboardData {
+    simulation?: boolean;
 
     coverage?: {
         electionYear: number;

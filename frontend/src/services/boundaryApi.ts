@@ -77,6 +77,11 @@ export const getBoundaryGeoJson = async (
 ): Promise<BoundaryFeatureCollection> => {
     const params = new URLSearchParams()
 
+    if (geography.coverage && geography.coverage.kind !== 'party-list') {
+        params.set('coverageKind', geography.coverage.kind)
+        params.set('coverageCodes', geography.coverage.areas.map(area => area.id).sort().join(','))
+    }
+
     if (geography.region) {
         params.set('region', geography.region)
     }

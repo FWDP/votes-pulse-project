@@ -118,9 +118,13 @@ Without `EXPO_PUBLIC_API_BASE_URL`, the app uses local prototype persistence. Se
 
 Superadmins can open **Admin → Clients** (`/votes/admin/clients`) to create a
 client organization, its workspace, and its first administrator login.
-Choose regional, city/municipality, or party-list coverage. Regional and local
-accounts open with their assigned geography locked; party-list accounts use
-national geography with a fixed organization and election year. Party-list
+Choose regional, city/municipality, or party-list coverage and select one or
+more options using the searchable checklist. Cities and municipalities can
+span regions; changing the region filter preserves existing selections.
+Clients with multiple assignments open with all selections combined and can
+narrow to one assigned selection using **Assigned coverage**. Regional and local
+accounts remain limited to their assigned areas; party-list accounts use
+national geography with their assigned organizations and election year. Party-list
 options currently come from the 2025 election dataset.
 
 Set an initial password of at least 12 characters (maximum 72 UTF-8 bytes),
@@ -128,6 +132,11 @@ confirm it, and share it through your agreed secure channel. Passwords are
 hashed on the server and are not returned by the onboarding API. Creating a
 client does not send an email invitation. Dashboard sentiment retains its
 existing simulation/source behavior; onboarding configures accounts and coverage.
+Combined dashboards currently aggregate per-selection simulations, with weighted
+sentiment percentages. They do not claim a live combined source feed or a
+deduplicated contributor count. Combined geographic maps use the existing
+version-pinned boundary snapshots and report missing geometry rather than
+silently omitting an assigned area.
 
 Apply database migrations before using onboarding:
 

@@ -49,6 +49,7 @@ export default function ElectionCoverageControls({
     )
     const isNCR = geography.region === '1300000000'
     const hasGeographicCoverage = Boolean(
+        (geography.coverage && geography.coverage.kind !== 'party-list') ||
         geography.region ||
         geography.province ||
         geography.district ||

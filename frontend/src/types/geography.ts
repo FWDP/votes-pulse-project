@@ -1,3 +1,5 @@
+import type { ClientCoverageKind, CoverageAssignment } from '../../../shared/clients'
+
 export interface PSGCPopulationData {
     code: string
     population: string
@@ -24,6 +26,7 @@ export interface GeographySelection {
     province: string
     district: string
     locality: string
+    coverage?: { kind: ClientCoverageKind; areas: CoverageAssignment[] }
 }
 
 export interface ResolvedGeographySelection {

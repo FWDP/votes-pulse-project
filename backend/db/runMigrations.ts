@@ -23,6 +23,7 @@ const MIGRATION_FILES = [
   '012_field_report_topic_categories.sql',
   '013_web_auth.sql',
   '014_client_onboarding.sql',
+  '015_client_multi_coverage.sql',
 ]
 
 const connectionString = process.env.DATABASE_URL

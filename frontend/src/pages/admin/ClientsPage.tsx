@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { useAuth } from '../../contexts/AuthContext'
 import { getClientOptions, getClients, onboardClient } from '../../services/clientsApi'
 import type { ClientCoverageKind, ClientCoverageOptions, ClientSummary } from '../../../../shared/clients'
+import CoverageMultiSelect, { type CoverageOption } from '../../components/admin/CoverageMultiSelect'
 
 const fieldClass = 'mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-100'
 const labels: Record<ClientCoverageKind, string> = { region: 'Regional', locality: 'City / Municipality', 'party-list': 'Party-list' }
@@ -19,9 +20,7 @@ export default function ClientsPage() {
   const submitting = useRef(false)
   const [kind, setKind] = useState<ClientCoverageKind>('region')
   const [regionCode, setRegionCode] = useState('')
-  const [localityCode, setLocalityCode] = useState('')
-  const [partyListId, setPartyListId] = useState('')
-  const [search, setSearch] = useState('')
+  const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [retry, setRetry] = useState(0)
 
   useEffect(() => {
@@ -35,11 +34,15 @@ export default function ClientsPage() {
     return () => controller.abort()
   }, [token, retry])
 
-  const localities = useMemo(() => (options?.localities ?? []).filter(unit => unit.regionCode === regionCode &&
-    `${unit.name} ${unit.provinceName ?? ''}`.toLowerCase().includes(search.toLowerCase())).sort((a, b) => a.name.localeCompare(b.name)), [options, regionCode, search])
-  const party = options?.partyLists.find(item => item.id === partyListId)
-  const coverage = kind === 'party-list' ? party?.name : kind === 'region'
-    ? options?.regions.find(unit => unit.code === regionCode)?.name : options?.localities.find(unit => unit.code === localityCode)?.name
+  const coverageOptions = useMemo<CoverageOption[]>(() => {
+    if (!options) return []
+    if (kind === 'region') return options.regions.map(unit => ({ id: unit.code, label: unit.name }))
+    if (kind === 'party-list') return options.partyLists.map(party => ({ id: party.id, label: party.name, detail: `${party.electionYear} elections` }))
+    return options.localities.map(unit => ({ id: unit.code, label: unit.name, regionCode: unit.regionCode,
+      detail: [unit.provinceName, options.regions.find(region => region.code === unit.regionCode)?.name].filter(Boolean).join(' · '),
+    }))
+  }, [options, kind])
+  const coverage = selectedIds.length ? `${selectedIds.length} ${kind === 'party-list' ? 'party-list organization(s)' : 'area(s)'} selected` : ''
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -52,10 +55,11 @@ export default function ClientsPage() {
       const result = await onboardClient(token, {
         clientName: String(data.get('clientName') ?? ''), displayName: String(data.get('displayName') ?? ''),
         email: String(data.get('email') ?? ''), username: String(data.get('username') ?? ''), password: String(data.get('password') ?? ''), coverageKind: kind,
-        ...(kind === 'party-list' ? { partyListId, electionYear: party!.electionYear } : { coverageCode: kind === 'region' ? regionCode : localityCode }),
+        ...(kind === 'party-list' ? { partyListIds: selectedIds, electionYear: options!.partyLists.find(party => party.id === selectedIds[0])!.electionYear }
+          : { coverageCodes: selectedIds }),
       })
       setClients(current => [result, ...current]); setCreated(result); form.reset()
-      setRegionCode(''); setLocalityCode(''); setPartyListId(''); setSearch('')
+      setRegionCode(''); setSelectedIds([])
     } catch (error) { setError(error instanceof Error ? error.message : 'Unable to create client.') }
     finally { submitting.current = false; setSaving(false) }
   }
@@ -82,12 +86,11 @@ export default function ClientsPage() {
         <label className="text-sm font-medium text-slate-700">Confirm password<input name="confirmPassword" type="password" required minLength={12} maxLength={72} className={fieldClass} autoComplete="new-password" /></label>
       </div>
       <div className="grid gap-4 border-t border-slate-100 pt-5 md:grid-cols-2">
-        <label className="text-sm font-medium text-slate-700">Coverage type<select value={kind} onChange={event => { setKind(event.target.value as ClientCoverageKind); setRegionCode(''); setLocalityCode(''); setPartyListId(''); setSearch('') }} className={fieldClass}>{Object.entries(labels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
-        {kind !== 'party-list' && <label className="text-sm font-medium text-slate-700">Region<select value={regionCode} required onChange={event => { setRegionCode(event.target.value); setLocalityCode(''); setSearch('') }} className={fieldClass}><option value="">Select region</option>{options.regions.map(unit => <option key={unit.code} value={unit.code}>{unit.name}</option>)}</select></label>}
-        {kind === 'locality' && <><label className="text-sm font-medium text-slate-700">Find a city or municipality<input type="search" value={search} disabled={!regionCode} onChange={event => { setSearch(event.target.value); setLocalityCode('') }} className={fieldClass} placeholder="Search by place or province" /></label><label className="text-sm font-medium text-slate-700">City / Municipality<select value={localityCode} required disabled={!regionCode} onChange={event => setLocalityCode(event.target.value)} className={fieldClass}><option value="">{regionCode ? 'Select city or municipality' : 'Select region first'}</option>{localities.map(unit => <option key={unit.code} value={unit.code}>{unit.name}{unit.provinceName ? ` · ${unit.provinceName}` : ''}</option>)}</select></label></>}
-        {kind === 'party-list' && <label className="text-sm font-medium text-slate-700">Party-list organization<select value={partyListId} required onChange={event => setPartyListId(event.target.value)} className={fieldClass}><option value="">Select party-list organization</option>{options.partyLists.map(item => <option key={item.id} value={item.id}>{item.name} ({item.electionYear})</option>)}</select></label>}
+        <label className="text-sm font-medium text-slate-700">Coverage type<select value={kind} onChange={event => { setKind(event.target.value as ClientCoverageKind); setRegionCode(''); setSelectedIds([]) }} className={fieldClass}>{Object.entries(labels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+        {kind === 'locality' && <label className="text-sm font-medium text-slate-700">Filter by region<select value={regionCode} onChange={event => setRegionCode(event.target.value)} className={fieldClass}><option value="">All regions</option>{options.regions.map(unit => <option key={unit.code} value={unit.code}>{unit.name}</option>)}</select></label>}
+        <CoverageMultiSelect key={kind} label={kind === 'region' ? 'Regions' : kind === 'locality' ? 'Cities and municipalities' : 'Party-list organizations'} options={coverageOptions} selected={selectedIds} onChange={setSelectedIds} regionCode={kind === 'locality' ? regionCode : ''} />
       </div>
-      <p className="rounded-lg bg-slate-50 p-3 text-sm text-slate-600">{coverage ? `Assigned coverage: ${coverage}.` : 'Select the coverage to assign to this client.'} {kind === 'party-list' ? 'National coverage with a fixed party-list focus.' : 'Coverage is locked to the assigned area.'}</p>
+      <p className="rounded-lg bg-slate-50 p-3 text-sm text-slate-600">{coverage || 'Select at least one coverage option for this client.'} Access is limited to the assigned selections.</p>
       <p className="text-xs text-slate-500">Geography reference: {options.geographyDate}. Party-list organizations use the 2025 election dataset.</p>
       {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}
       <button type="submit" disabled={saving || !coverage} className="rounded-lg bg-emerald-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-50">{saving ? 'Creating client…' : 'Create client and login'}</button>

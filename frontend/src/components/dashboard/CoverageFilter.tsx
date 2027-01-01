@@ -19,7 +19,7 @@ import {
     getAssignedGeographySelection,
     hasCoverageLock,
 } from '../../contexts/AuthContext'
-import { isSameGeography } from '../../utils/geography'
+import { geographyForAssignment, isSameGeography } from '../../utils/geography'
 
 import type {
     GeographySelection,
@@ -86,8 +86,31 @@ export default function CoverageFilter({
     const [resolvedPartyList, setResolvedPartyList] = useState<PartyListResult>()
     const activeElection = election ?? internalElection
     const handleElectionChange = onElectionChange ?? setInternalElection
+    const assignments = !isSuperadmin ? user?.coverageAssignments ?? [] : []
+    const multipleAssignments = assignments.length > 1
 
     useEffect(() => {
+        if (geography.coverage && activeElection.coverageMode !== 'administrative') {
+            handleElectionChange({ ...activeElection, coverageMode: 'administrative', legislativeDistrictId: '' })
+        }
+    }, [geography.coverage, activeElection.coverageMode, handleElectionChange])
+
+    useEffect(() => {
+        if (multipleAssignments) {
+            const assigned = getAssignedGeographySelection(user)
+            if (user.coverageScope === 'party-list') {
+                const expected = activeElection.partyListId
+                    ? geographyForAssignment('party-list', assignments.find(area => area.id === activeElection.partyListId) ?? assignments[0])
+                    : assigned
+                if (!isSameGeography(expected, geography)) onGeographyChange(expected)
+                return
+            }
+            const allowed = isSameGeography(geography, assigned) || assignments.some(area =>
+                isSameGeography(geography, geographyForAssignment(user.coverageScope, area)),
+            )
+            if (!allowed) onGeographyChange(assigned)
+            return
+        }
         if (isSuperadmin || !restrictedCoverage) return
 
         const assigned = getAssignedGeographySelection(user)
@@ -112,7 +135,7 @@ export default function CoverageFilter({
         if (!isSameGeography(nextGeography, geography)) {
             onGeographyChange(nextGeography)
         }
-    }, [geography, isSuperadmin, onGeographyChange, restrictedCoverage, user])
+    }, [geography, isSuperadmin, onGeographyChange, restrictedCoverage, user, activeElection.partyListId])
 
     const coverageLocked = hasCoverageLock(user)
     const assignedAreaSummary = useMemo(() => {
@@ -135,6 +158,7 @@ export default function CoverageFilter({
     }, [user])
 
     const getDescription = () => {
+        if (geography.coverage) return `Showing combined coverage for all ${assignments.length} assigned ${user.coverageScope === 'party-list' ? 'party-list organizations' : 'areas'}.`
         if (activeElection.coverageMode === 'legislative') {
             const districtLabel = resolvedDistrict?.label ?? 'a legislative district'
             const partyListLabel = resolvedPartyList?.acronym || resolvedPartyList?.officialName
@@ -202,7 +226,26 @@ export default function CoverageFilter({
                             </span>
                         </div>
 
-                        <div className="flex items-center justify-between">
+                        {multipleAssignments && (
+                            <label className="mb-4 block text-xs font-semibold text-slate-600">
+                                Assigned coverage
+                                <select className="mt-1 block w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"
+                                    value={user.coverageScope === 'party-list' ? activeElection.partyListId || 'all' : geography.coverage ? 'all' : geography.locality || geography.region}
+                                    onChange={event => {
+                                        const area = assignments.find(item => item.id === event.target.value)
+                                        onGeographyChange(area ? geographyForAssignment(user.coverageScope, area) : getAssignedGeographySelection(user))
+                                        if (user.coverageScope === 'party-list') handleElectionChange({ ...activeElection, partyListId: area?.id ?? '', partyListIds: area ? undefined : assignments.map(item => item.id) })
+                                    }}>
+                                    <option value="all">All assigned selections · Combined</option>
+                                    {assignments.map(area => <option key={area.id} value={area.id}>{area.label}</option>)}
+                                </select>
+                            </label>
+                        )}
+                        {geography.coverage ? (
+                            <div className="flex flex-wrap gap-2 rounded-lg bg-slate-50 p-3">
+                                {geography.coverage.areas.map(area => <span key={area.id} className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-800">{area.label}</span>)}
+                            </div>
+                        ) : <div className="flex items-center justify-between">
                             <GeographyControls
                                 value={geography}
                                 onChange={
@@ -222,10 +265,10 @@ export default function CoverageFilter({
                                     )}
                                 </div>
                             )}
-                        </div>
+                        </div>}
 
                         <div className="mt-4 border-t border-slate-100 pt-4">
-                            <fieldset disabled={user?.coverageScope === 'party-list' && !user?.isSuperadmin}>
+                            <fieldset disabled={Boolean(geography.coverage) || (user?.coverageScope === 'party-list' && !user?.isSuperadmin)}>
                             <ElectionCoverageControls
                                 geography={geography}
                                 value={activeElection}

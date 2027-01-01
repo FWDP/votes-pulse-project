@@ -1452,6 +1452,10 @@ footer div {
 }
 
 @media (max-width: 760px) {
+  .admin-shell .sidebar {
+    transform: none;
+  }
+
   .sidebar {
     transform: translateX(-100%);
     transition: 0.25s;
