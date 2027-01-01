@@ -598,7 +598,7 @@ export default function LocationSentimentPanel({
             />
 
             <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-            <header className="flex flex-col gap-3 border-b border-slate-100 px-5 py-4 sm:flex-row sm:items-start sm:justify-between">
+            <header className="relative flex h-auto flex-col gap-3 border-b border-slate-100 px-5 py-4 sm:flex-row sm:items-start sm:justify-between">
                 <div>
                     <h2 className="text-sm font-bold text-slate-800">
                         {mapScopeName} — Sentiment Map
@@ -629,7 +629,7 @@ export default function LocationSentimentPanel({
             </header>
 
             <div className="grid min-h-[420px] grid-cols-1 lg:grid-cols-[minmax(280px,0.9fr)_minmax(360px,1.4fr)]">
-                <div className="relative flex items-center justify-center border-b border-slate-100 bg-slate-50/60 p-8 lg:border-b-0 lg:border-r">
+                <div className="relative flex min-w-0 flex-col items-center justify-center gap-3 border-b border-slate-100 bg-slate-50/60 p-4 sm:p-6 lg:border-b-0 lg:border-r">
                     {boundaryLoading && (
                         <div className="text-sm text-slate-500" role="status">
                             Loading boundary map…

@@ -36,3 +36,22 @@ export const getGeoJsonBounds = (
     maxLatitude,
   }
 }
+
+/** Fit every finite coordinate into the actual viewport, preserving aspect ratio. */
+export function fitGeoJsonPoints(points: GeoJsonPosition[], width: number, height: number, padding = 20) {
+  const bounds = getGeoJsonBounds(points)
+  if (!bounds || !Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return null
+  const inset = Math.max(0, Math.min(padding, width / 4, height / 4))
+  const longitudeRange = Math.max(bounds.maxLongitude - bounds.minLongitude, 1e-9)
+  const latitudeRange = Math.max(bounds.maxLatitude - bounds.minLatitude, 1e-9)
+  const scale = Math.min((width - inset * 2) / longitudeRange, (height - inset * 2) / latitudeRange)
+  const longitudeCenter = (bounds.minLongitude + bounds.maxLongitude) / 2
+  const latitudeCenter = (bounds.minLatitude + bounds.maxLatitude) / 2
+  return {
+    scale,
+    project: ([longitude, latitude]: GeoJsonPosition): GeoJsonPosition => [
+      width / 2 + (longitude - longitudeCenter) * scale,
+      height / 2 - (latitude - latitudeCenter) * scale,
+    ],
+  }
+}
