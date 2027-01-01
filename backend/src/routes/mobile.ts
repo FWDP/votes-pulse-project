@@ -1,37 +1,30 @@
 import { Router } from 'express'
 
-import { requireSession, type AuthRequest } from '../middleware/auth'
+import { parseBearerToken, requireSession, type AuthRequest } from '../middleware/auth'
+import { createRateLimiter } from '../middleware/security'
 import {
     createMobileSession,
     revokeMobileSession,
 } from '../services/mobileSessions.service'
 
 const router = Router()
+router.use((_request, response, next) => { response.setHeader('Cache-Control', 'no-store'); next() })
 
-router.post('/session', async (request, response) => {
+router.post('/session', createRateLimiter(20), async (request, response) => {
     const email = typeof request.body?.email === 'string' ? request.body.email : ''
     const password = typeof request.body?.password === 'string' ? request.body.password : ''
-    const prototypeProfile = process.env.MOBILE_AUTH_PROTOTYPE_ONLY === 'true' &&
-        typeof request.body?.userId === 'string' &&
-        typeof request.body?.displayName === 'string'
-        ? {
-            id: request.body.userId.trim().slice(0, 160),
-            displayName: request.body.displayName.trim().slice(0, 200),
-        }
-        : undefined
-    if (!email || !password) return response.status(400).json({ error: 'Email and password are required.' })
+    if (!email || !password || email.length > 254 || password.length > 1024) return response.status(400).json({ error: 'Valid email and password are required.' })
 
     try {
-        return response.json(await createMobileSession(email, password, prototypeProfile))
-    } catch (error) {
-        const message = error instanceof Error ? error.message : 'Unable to create mobile session.'
-        return response.status(401).json({ error: message })
+        return response.json(await createMobileSession(email, password))
+    } catch {
+        return response.status(401).json({ error: 'Invalid email or password.' })
     }
 })
 
 router.delete('/session', requireSession, async (request: AuthRequest, response) => {
     const authorization = request.get('authorization') ?? ''
-    const token = authorization.replace(/^Bearer\s+/i, '')
+    const token = parseBearerToken(authorization)
     if (token) await revokeMobileSession(token)
     return response.status(204).send()
 })

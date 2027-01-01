@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { AddressInfo } from 'node:net'
 import bcrypt from 'bcryptjs'
+import express from 'express'
 import { Pool } from 'pg'
 
 // Never connect to a real DB or let dotenv discover credentials.
@@ -35,9 +36,11 @@ Pool.prototype.query = (async (sql: string, params: unknown[] = []) => {
   assert.match(sql, /u\.status\s*=\s*'active'/)
   return { rows: params[0] === user.username && user.status === 'active' ? [{ ...user }] : [] }
 }) as typeof Pool.prototype.query
-const { default: app } = await import('../src/app')
+const { default: application } = await import('../src/app')
+const app = express()
 const { requireSession } = await import('../src/middleware/auth')
 app.get('/api/web-auth-probe', requireSession, (request, response) => response.json((request as import('../src/middleware/auth').AuthRequest).auth?.user))
+app.use(application)
 
 test('database web auth always uses bcrypt, persists mobile tokens, and revokes despite prototype mode', async () => {
   const server = app.listen(0, '127.0.0.1')

@@ -55,11 +55,16 @@ const resolveBearerUser = async (token: string): Promise<AuthUser | null> => {
   if (!dbEnabled) return null
 
   const { rows } = await query(`
-    SELECT u.id, u.email, u.display_name, m.tenant_id, m.role,
-      COALESCE((m.workspace_ids->>0), 'workspace-local') AS workspace_id
+    SELECT u.id, u.email, u.display_name, u.coverage_scope, u.coverage_code, u.coverage_value, u.coverage_assignments,
+      u.party_list_id, u.election_year, m.tenant_id, m.role,
+      w.id AS workspace_id
     FROM sessions s
     JOIN users u ON u.id = s.user_id
-    LEFT JOIN memberships m ON m.user_id = u.id AND m.status = 'active'
+    JOIN memberships m ON m.user_id = u.id AND m.status = 'active'
+    JOIN tenants t ON t.id=m.tenant_id AND t.status='active'
+    LEFT JOIN LATERAL (SELECT id FROM workspaces WHERE tenant_id=m.tenant_id
+      AND (m.workspace_ids IS NULL OR m.workspace_ids='null'::jsonb OR m.workspace_ids ? id)
+      ORDER BY id LIMIT 1) w ON true
     WHERE s.token = $1 AND s.expires_at > now() AND u.status = 'active'
     ORDER BY m.tenant_id
     LIMIT 1
@@ -75,6 +80,9 @@ const resolveBearerUser = async (token: string): Promise<AuthUser | null> => {
     workspaceId: row.workspace_id,
     role: row.role,
     isSuperadmin: String(row.role).toLowerCase() === 'superadmin',
+    coverageScope: row.coverage_scope, coverageCode: row.coverage_code,
+    coverageValue: row.coverage_value,
+    coverageAssignments: row.coverage_assignments, partyListId: row.party_list_id, electionYear: row.election_year,
   }
 }
 
@@ -93,6 +101,7 @@ export const parseBearerToken = (authorization: string): string | undefined => {
 }
 
 export const requireSession = async (req: AuthRequest, res: Response, next: NextFunction) => {
+  res.setHeader('Cache-Control', 'no-store')
   const existingUser = normalizeUser(req.auth?.user) ?? normalizeUser(req.user) ?? normalizeUser(req.session?.user)
 
   if (existingUser) {
@@ -109,25 +118,9 @@ export const requireSession = async (req: AuthRequest, res: Response, next: Next
         req.auth = { user: normalizeUser(bearerUser) ?? bearerUser }
         return next()
       }
-    } catch (error) {
-      console.error('Unable to resolve bearer session:', error)
-      return res.status(500).json({ error: 'Unable to validate session' })
+    } catch {
+      return res.status(503).json({ error: 'Unable to validate session' })
     }
-  }
-
-  const isLocalDev = process.env.NODE_ENV !== 'production'
-  if (isLocalDev) {
-    const devUser: AuthUser = {
-      id: 'user-superadmin-local',
-      email: 'superadmin@example.test',
-      displayName: 'Super Admin',
-      isSuperadmin: true,
-      tenantId: process.env.MOBILE_PROTOTYPE_TENANT_ID || 'tenant-ramon-de-la-cruz-office',
-      workspaceId: process.env.MOBILE_PROTOTYPE_WORKSPACE_ID || 'workspace-constituent-sentiment',
-    }
-
-    req.auth = { user: devUser }
-    return next()
   }
 
   return res.status(401).json({ error: 'Unauthorized' })

@@ -10,11 +10,17 @@ import electionsRouter from './routes/elections'
 import mobileRouter from './routes/mobile'
 import authRouter from './routes/auth'
 import { dbEnabled } from './db'
+import { createRateLimiter, RequestValidationError, safeErrorHandler, securityHeaders } from './middleware/security'
 
 const app = express()
 const distPath = path.resolve(process.cwd(), 'dist')
 
-app.use(express.json())
+app.disable('x-powered-by')
+// Forwarded headers are ignored unless the operator explicitly trusts the local proxy.
+app.set('trust proxy', process.env.TRUST_PROXY === 'loopback' ? 'loopback' : false)
+app.use(securityHeaders)
+app.use('/api', createRateLimiter(300))
+app.use(express.json({ limit: '128kb', strict: true }))
 
 const defaultDevOrigins = 'http://votes-pulse.local,http://votes-pulse.localhost,http://votes.local,http://localhost:5173,http://127.0.0.1:5173'
 const corsOrigins = (process.env.CORS_ORIGIN || defaultDevOrigins)
@@ -26,7 +32,7 @@ const corsOptions: cors.CorsOptions = {
         // allow non-browser requests like curl (no origin)
         if (!origin) return callback(null, true)
         if (corsOrigins.indexOf(origin) !== -1) return callback(null, true)
-        return callback(new Error('Not allowed by CORS'))
+        return callback(new RequestValidationError('Origin is not allowed.', 403))
     },
     credentials: true,
 }
@@ -60,11 +66,13 @@ app.use('/api/reports', reportsRouter)
 app.use('/api/elections', electionsRouter)
 app.use('/api/mobile', mobileRouter)
 app.use('/api/auth', authRouter)
+app.use('/api', (_request, response) => response.status(404).json({ error: 'API route not found.' }))
 
 app.use(express.static(distPath))
 
 app.get(/^(?!\/api\/).*$/, (_request, response) => {
     response.sendFile(path.join(distPath, 'index.html'))
 })
+app.use(safeErrorHandler)
 
 export default app

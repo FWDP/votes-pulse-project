@@ -4,6 +4,9 @@ import { placeholderDashboard } from '../../../frontend/src/data/placeholderDash
 import { createCombinedDashboard } from '../../../frontend/src/data/placeholderDashboard'
 import { getClientCoverageOptions } from '../services/clients.service'
 import { buildDashboard } from '../services/dashboard.service'
+import { requireSession, type AuthRequest } from '../middleware/auth'
+import { RequestValidationError } from '../middleware/security'
+import { scopedClientDashboard } from '../services/dashboardCoverage.service'
 import {
   ElectionQueryError,
   getLegislativeDistrict,
@@ -12,8 +15,9 @@ import {
 } from '../services/elections.service'
 
 const router = Router()
+router.use(requireSession)
 
-router.get('/', async (req, res) => {
+router.get('/', async (req: AuthRequest, res) => {
   const start = String(req.query.start ?? '')
   const end = String(req.query.end ?? '')
   const area = String(req.query.area ?? '')
@@ -22,6 +26,14 @@ router.get('/', async (req, res) => {
     return res.status(400).json({
       error: 'start and end query parameters are required',
     })
+  }
+  const startTime = Date.parse(start), endTime = Date.parse(end)
+  if (!Number.isFinite(startTime) || !Number.isFinite(endTime) || endTime < startTime || endTime - startTime > 366 * 86400000) {
+    return res.status(400).json({ error: 'Use a valid date range of no more than 366 days.' })
+  }
+  if (!req.auth!.user!.isSuperadmin && req.auth!.user!.coverageScope !== 'national') {
+    try { return res.json(scopedClientDashboard(req.auth!.user!, req.query)) }
+    catch (error) { return res.status(error instanceof RequestValidationError ? error.status : 400).json({ error: error instanceof RequestValidationError ? error.message : 'Invalid assigned coverage request.' }) }
   }
 
   if (req.query.coverageCodes !== undefined || req.query.partyListIds !== undefined) {

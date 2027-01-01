@@ -86,13 +86,13 @@ test('onboarding API requires a real superadmin browser session even in developm
     }
     const headers = { authorization: `Bearer ${admin.token}`, 'content-type': 'application/json' }
     const dashboard = `http://127.0.0.1:${address.port}/dashboard?start=2027-01-01&end=2027-01-31&`
-    const combined = await fetch(dashboard + 'coverageKind=locality&coverageCodes=1381300000,0301411000')
+    const combined = await fetch(dashboard + 'coverageKind=locality&coverageCodes=1381300000,0301411000', { headers })
     assert.equal(combined.status, 200)
     const metrics = await combined.json()
     assert.equal(metrics.simulation, true)
     assert.deepEqual(metrics.areas.map((area: { id: string }) => area.id), ['1381300000', '0301411000'])
     const partyIds = getClientCoverageOptions().partyLists.slice(0, 2).map(party => party.id)
-    const parties = await fetch(dashboard + 'partyListIds=' + partyIds.join(','))
+    const parties = await fetch(dashboard + 'partyListIds=' + partyIds.join(','), { headers })
     assert.equal(parties.status, 200)
     assert.equal((await parties.json()).areas.length, 2)
     for (const query of [
@@ -100,7 +100,7 @@ test('onboarding API requires a real superadmin browser session even in developm
       'coverageKind=locality&coverageCodes=unknown',
       'partyListIds=unknown',
       'coverageKind=region&coverageCodes=1300000000&area=national',
-    ]) assert.equal((await fetch(dashboard + query)).status, 400)
+    ]) assert.equal((await fetch(dashboard + query, { headers })).status, 400)
     const options = await fetch(url + '/options', { headers })
     assert.equal(options.status, 200)
     assert.equal(options.headers.get('cache-control'), 'no-store')

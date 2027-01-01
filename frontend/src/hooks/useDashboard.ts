@@ -6,6 +6,7 @@ import {
 
 import type { DashboardData } from "../types/dashboard";
 import { getApiUrl } from '../utils/getApiUrl'
+import { useAuth } from '../contexts/AuthContext'
 import type { ClientCoverageKind } from '../../../shared/clients'
 
 import {
@@ -40,6 +41,8 @@ export function useDashboard(
   filters?: DashboardFilters,
   placeholderScope?: PlaceholderScope,
 ): UseDashboardResult {
+  const { fieldReportsSession } = useAuth()
+  const sessionToken = fieldReportsSession?.token
   const [data, setData] =
     useState<DashboardData>(() => createPlaceholderDashboard(placeholderScope));
 
@@ -82,7 +85,9 @@ export function useDashboard(
           params.set('coverageCodes', filters.coverageCodes.join(','))
         }
 
-        const response = await fetch(getApiUrl(`/api/dashboard?${params.toString()}`));
+        const response = await fetch(getApiUrl(`/api/dashboard?${params.toString()}`), {
+          cache: 'no-store', headers: sessionToken ? { Authorization: `Bearer ${sessionToken}` } : {},
+        });
 
         if (!response.ok) {
           throw new Error(
@@ -118,7 +123,7 @@ export function useDashboard(
       } finally {
         setLoading(false);
       }
-    }, [start, end, filters?.severity, filters?.area, filters?.electionYear, filters?.coverageMode, filters?.legislativeDistrictId, filters?.partyListId, filters?.partyListIds?.join(','), filters?.coverageKind, filters?.coverageCodes?.join(','), placeholderScope?.coverage, placeholderScope?.region, placeholderScope?.province, placeholderScope?.district, placeholderScope?.locality]);
+    }, [sessionToken, start, end, filters?.severity, filters?.area, filters?.electionYear, filters?.coverageMode, filters?.legislativeDistrictId, filters?.partyListId, filters?.partyListIds?.join(','), filters?.coverageKind, filters?.coverageCodes?.join(','), placeholderScope?.coverage, placeholderScope?.region, placeholderScope?.province, placeholderScope?.district, placeholderScope?.locality]);
 
   useEffect(() => {
     void loadDashboard();

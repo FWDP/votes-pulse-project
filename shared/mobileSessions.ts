@@ -1,9 +1,16 @@
+import type { CoverageAssignment } from './clients'
+import type { WebUser } from './webAuth'
+
 export interface MobileSessionUser {
     id: string
     displayName: string
     email: string
     coverageLabel: string
     coverageCode?: string
+    coverageScope?: WebUser['coverageScope']
+    coverageAssignments?: CoverageAssignment[]
+    partyListId?: string
+    electionYear?: number
     regionCode?: string
     regionName?: string
     provinceCode?: string

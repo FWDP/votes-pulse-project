@@ -1,7 +1,10 @@
 import React, { useEffect, useState } from 'react'
 import { getApiUrl } from '../../utils/getApiUrl'
+import { useAuth } from '../../contexts/AuthContext'
 
 export default function ExportsPage() {
+  const { fieldReportsSession } = useAuth()
+  const token = fieldReportsSession?.token
   const [exportsList, setExportsList] = useState<any[] | null>(null)
   const [error, setError] = useState<string | null>(null)
 
@@ -9,7 +12,7 @@ export default function ExportsPage() {
     let mounted = true
     void (async () => {
       try {
-        const res = await fetch(getApiUrl('/api/admin/exports'))
+        const res = await fetch(getApiUrl('/api/admin/exports'), { cache: 'no-store', headers: { Authorization: `Bearer ${token}` } })
         if (!res.ok) throw new Error(`API returned ${res.status}`)
         const payload = await res.json()
         if (mounted) setExportsList(payload)
@@ -18,7 +21,7 @@ export default function ExportsPage() {
       }
     })()
     return () => { mounted = false }
-  }, [])
+  }, [token])
 
   return (
     <div className="p-6">

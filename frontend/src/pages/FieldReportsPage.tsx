@@ -120,6 +120,7 @@ export default function FieldReportsPage() {
   const searchParams = new URLSearchParams(window.location.search)
   const workspace = (searchParams.get('workspace') as 'national' | 'candidate') || 'national'
   const candidate = workspace === 'candidate'
+  const canReviewReports = Boolean(user?.isSuperadmin || ['owner', 'administrator', 'field-coordinator'].includes(user?.role ?? ''))
   const [geography, setGeography] = useState<GeographySelection>({ region: '', province: '', district: '', locality: '' })
   const [resolvedGeography, setResolvedGeography] = useState<ResolvedGeographySelection>({})
   const [period, setPeriod] = useState('30d')
@@ -391,7 +392,23 @@ export default function FieldReportsPage() {
     }
   }
 
+  async function downloadAttachment(attachmentPath: string, name: string) {
+    if (!apiToken || !/^\/api\/reports\/files\/[A-Za-z0-9][A-Za-z0-9._-]{0,239}$/.test(attachmentPath)) {
+      setNotice('The attachment is unavailable or your session has expired.'); return
+    }
+    try {
+      const response = await fetch(getApiUrl(attachmentPath), { cache: 'no-store', headers: { Authorization: `Bearer ${apiToken}` } })
+      if (!response.ok) throw new Error('Download not authorized')
+      const url = URL.createObjectURL(await response.blob())
+      const link = document.createElement('a')
+      link.href = url; link.download = name.replace(/[\\/\u0000-\u001f\u007f]/g, '_').slice(0, 200)
+      document.body.appendChild(link); link.click(); link.remove()
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+    } catch { setNotice('The attachment could not be downloaded. Check your session and report access.') }
+  }
+
   const updateStatus = async (id: string, nextStatus: ReportStatus) => {
+    if (!canReviewReports) return
     if (!apiToken) {
       setNotice(`${id} was not updated because the live Field Reports session is unavailable.`)
       return
@@ -408,6 +425,7 @@ export default function FieldReportsPage() {
   }
 
   const assignReport = async (id: string, assignee: string) => {
+    if (!canReviewReports) return
     if (!apiToken) {
       setNotice(`${id} was not reassigned because the live Field Reports session is unavailable.`)
       return
@@ -752,7 +770,7 @@ export default function FieldReportsPage() {
                       <div className="min-w-0">
                         <span className="block truncate font-medium">{attachment.name}</span>
                         {attachment.path ? (
-                          <a href={getApiUrl(attachment.path)} target="_blank" rel="noreferrer" className="mt-1 inline-block text-[11px] font-semibold text-blue-700 underline-offset-2 hover:underline">Open attachment</a>
+                          <button type="button" onClick={() => void downloadAttachment(attachment.path!, attachment.name)} className="mt-1 inline-block text-[11px] font-semibold text-blue-700 underline-offset-2 hover:underline">Download attachment</button>
                         ) : null}
                       </div>
                       <span className="shrink-0 rounded-full bg-slate-100 px-2 py-1 text-[10px] uppercase tracking-wide text-slate-500">
@@ -764,7 +782,7 @@ export default function FieldReportsPage() {
               </div>
             )}
 
-            <div className="mt-4 flex flex-wrap gap-2">
+            <fieldset disabled={!canReviewReports} className="mt-4 flex flex-wrap gap-2 disabled:opacity-50">
               <button
                 type="button"
                 onClick={() => updateStatus(selectedReport.id, 'Reviewed')}
@@ -787,7 +805,7 @@ export default function FieldReportsPage() {
               >
                 {assignees.map(item => <option key={item}>{item}</option>)}
               </select>
-            </div>
+            </fieldset>
           </section>
         )}
 
@@ -841,7 +859,7 @@ export default function FieldReportsPage() {
                   </div>
                   <div className="flex shrink-0 flex-wrap items-center gap-2">
                     <StatusBadge status={report.status} />
-                    <button type="button" onClick={event => { event.stopPropagation(); updateStatus(report.id, report.status === 'Reviewed' ? 'Follow-up' : 'Reviewed') }} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:border-green-300 hover:text-green-700">{report.status === 'Reviewed' ? 'Request follow-up' : 'Mark reviewed'}</button>
+                    {canReviewReports && <button type="button" onClick={event => { event.stopPropagation(); updateStatus(report.id, report.status === 'Reviewed' ? 'Follow-up' : 'Reviewed') }} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:border-green-300 hover:text-green-700">{report.status === 'Reviewed' ? 'Request follow-up' : 'Mark reviewed'}</button>}
                   </div>
                 </div>
               </article>

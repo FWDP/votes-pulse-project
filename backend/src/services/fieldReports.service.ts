@@ -51,7 +51,6 @@ const canViewReport = (report: FieldReport, viewer?: FieldReportViewer) => {
     return Boolean(
         (viewer.id && report.recipient?.id === viewer.id) ||
         (viewerEmail && recipientEmail === viewerEmail) ||
-        (viewer.displayName && report.assignedTo === viewer.displayName) ||
         (viewer.id && report.reporter.id === viewer.id) ||
         (viewerEmail && reporterEmail === viewerEmail),
     )
@@ -119,6 +118,7 @@ export async function synchronizeFieldReportRecipients(
     scope: FieldReportScope,
     accounts: WebAccountRecipientInput[],
 ): Promise<FieldReportRecipient[]> {
+    if (process.env.NODE_ENV === 'production') throw new Error('Prototype account synchronization is disabled in production.')
     const sanitized = accounts
         .map(account => ({
             id: account.id.trim().slice(0, 160),
@@ -221,7 +221,6 @@ export async function listFieldReports(
                 $3::boolean
                 OR payload->'recipient'->>'id' = $4
                 OR lower(payload->'recipient'->>'email') = $5
-                OR payload->>'assignedTo' = $6
                 OR payload->'reporter'->>'id' = $4
                 OR lower(payload->'reporter'->>'email') = $5
               )
@@ -233,7 +232,6 @@ export async function listFieldReports(
             !viewer || Boolean(viewer.isSuperadmin),
             viewer?.id ?? '',
             viewer?.email?.trim().toLowerCase() ?? '',
-            viewer?.displayName ?? '',
         ])
         const reports = rows.map((row: { payload: FieldReport }) => row.payload)
         return reports
@@ -258,7 +256,6 @@ export async function getFieldReport(
                 $4::boolean
                 OR payload->'recipient'->>'id' = $5
                 OR lower(payload->'recipient'->>'email') = $6
-                OR payload->>'assignedTo' = $7
                 OR payload->'reporter'->>'id' = $5
                 OR lower(payload->'reporter'->>'email') = $6
               )
@@ -270,11 +267,23 @@ export async function getFieldReport(
             !viewer || Boolean(viewer.isSuperadmin),
             viewer?.id ?? '',
             viewer?.email?.trim().toLowerCase() ?? '',
-            viewer?.displayName ?? '',
         ])
         const report = rows[0]?.payload as FieldReport | undefined
         if (!report) return undefined
         return report
+    })
+}
+
+export async function canAccessReportAttachment(scope: FieldReportScope, viewer: FieldReportViewer, remoteUrl: string): Promise<boolean> {
+    if (!useDatabase()) {
+        return [...reportStore.entries()].some(([key, report]) => key.startsWith(`${scope.tenantId}:${scope.workspaceId}:`) &&
+            canViewReport(report, viewer) && report.attachments.some(attachment => attachment.remoteUrl === remoteUrl))
+    }
+    return runTenantOperation(scope.tenantId, async client => {
+        const { rows } = await client.query(`SELECT payload FROM field_reports WHERE tenant_id=$1 AND workspace_id=$2
+            AND EXISTS (SELECT 1 FROM jsonb_array_elements(COALESCE(payload->'attachments','[]'::jsonb)) attachment
+                WHERE attachment->>'remoteUrl'=$3)`, [scope.tenantId, scope.workspaceId, remoteUrl])
+        return rows.some((row: { payload: FieldReport }) => canViewReport(row.payload, viewer))
     })
 }
 
@@ -336,7 +345,7 @@ export async function createFieldReport(scope: FieldReportScope, input: FieldRep
 export async function updateFieldReport(
     scope: FieldReportScope,
     id: string,
-    update: { status?: FieldReportStatus; assignedTo?: string },
+    update: { status?: FieldReportStatus; assignedTo?: string; recipient?: FieldReportRecipient | null },
     viewer?: FieldReportViewer,
 ): Promise<FieldReport | undefined> {
     const current = await getFieldReport(scope, id, viewer)
@@ -346,6 +355,7 @@ export async function updateFieldReport(
         ...current,
         ...(update.status ? { status: update.status } : {}),
         ...(update.assignedTo !== undefined ? { assignedTo: update.assignedTo } : {}),
+        ...(update.recipient !== undefined ? { recipient: update.recipient ?? undefined } : {}),
         updatedAt: new Date().toISOString(),
     }
 

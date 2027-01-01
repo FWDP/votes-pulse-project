@@ -18,6 +18,7 @@ const databaseWebUser = (row: Record<string, any>): WebUser => ({
   id: row.id, email: row.email, username: row.username, displayName: row.display_name ?? row.username,
   licenseTier: row.license_tier ?? 'city-district-municipality',
   isSuperadmin: String(row.role).toLowerCase() === 'superadmin',
+  role: String(row.role).toLowerCase(),
   ...(row.home_location != null && { homeLocation: row.home_location }),
   ...(row.coverage_scope != null && { coverageScope: row.coverage_scope }),
   ...(row.coverage_value != null && { coverageValue: row.coverage_value }),
@@ -72,6 +73,8 @@ export const createWebSession = async (username: string, password: string): Prom
     tenantId: membership.tenantId, workspaceId: membership.workspaceIds[0],
     coverageLabel: user.homeLocation ?? 'National coverage', coverageCode: user.coverageCode,
     provinceCode: user.provinceCode, regionCode: user.regionCode,
+    coverageScope: user.coverageScope, coverageAssignments: user.coverageAssignments,
+    partyListId: user.partyListId, electionYear: user.electionYear,
   })
   for (const [token, expiresAt] of developmentWebTokens) {
     if (expiresAt <= Date.now()) developmentWebTokens.delete(token)

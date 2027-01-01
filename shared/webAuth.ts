@@ -7,6 +7,7 @@ export interface WebUser {
   username: string
   licenseTier: 'national' | 'provincial-partylist' | 'city-district-municipality'
   isSuperadmin?: boolean
+  role?: string
   homeLocation?: string
   coverageScope?: 'national' | 'region' | 'locality' | 'province' | 'party-list'
   coverageValue?: string
