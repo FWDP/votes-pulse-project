@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { BoundaryFeature, BoundaryFeatureCollection, GeoJsonPosition } from '../../types/geography'
 import type { LocationSentimentMetric } from '../../types/sentiment'
 import { fitGeoJsonPoints } from '../../utils/geojson'
+import { boundarySentimentColor, resolveBoundarySentiment } from '../../utils/boundarySentiment'
 
 interface GeoJsonMapProps {
     data: BoundaryFeatureCollection
@@ -35,7 +36,26 @@ function projectFeatures(features: BoundaryFeature[], width: number, height: num
     })
 }
 
-export default function GeoJsonMap({ data, metrics = [], onAreaClick, selectedKey = null, height = 390, ariaLabel = 'Geographic boundary map' }: GeoJsonMapProps) {
+const percentage = (value: number) => `${new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 }).format(value)}%`
+
+function AreaSentimentLegend({ name, metric }: { name: string; metric?: LocationSentimentMetric }) {
+    return <div className="mt-2 space-y-1 border-t border-slate-100 pt-2 text-[10px] leading-4" role="group" aria-label={`Sentiment for ${name}`}>
+        {metric ? <>
+            {[
+                { label: 'Positive', value: metric.positive, color: '#22c55e' },
+                { label: 'Mixed', value: metric.neutral, color: '#f59e0b' },
+                { label: 'Negative', value: metric.negative, color: '#ef4444' },
+            ].map(item => <div key={item.label} className="flex flex-wrap items-center gap-x-1 text-slate-600">
+                <i aria-hidden="true" className="h-2 w-2 shrink-0 rounded-sm" style={{ backgroundColor: item.color }} />
+                <span className="min-w-0 flex-1">{item.label}</span>
+                <span className="font-semibold tabular-nums text-slate-800">{percentage(item.value)}</span>
+            </div>)}
+            <div className="pt-1 text-slate-500">{new Intl.NumberFormat('en-US').format(metric.mentions)} mentions</div>
+        </> : <p className="font-normal text-slate-500">Area sentiment unavailable.</p>}
+    </div>
+}
+
+export default function GeoJsonMap({ data, metrics = [], onAreaClick, selectedKey = null, height = metrics.length ? 470 : 390, ariaLabel = 'Geographic boundary map' }: GeoJsonMapProps) {
     const [hoveredCode, setHoveredCode] = useState<string | null>(null)
     const [focusCode, setFocusCode] = useState('')
     const [mode, setMode] = useState<'together' | 'areas'>('together')
@@ -71,25 +91,8 @@ export default function GeoJsonMap({ data, metrics = [], onAreaClick, selectedKe
 
     const projected = useMemo(() => sideBySide ? [] : projectFeatures(focused ? [focused] : features, size.width, size.height), [features, focused, size, sideBySide])
     const cards = useMemo(() => sideBySide ? features.map(feature => projectFeatures([feature], 180, 130)[0]) : [], [features, sideBySide])
-    const metricByCode = useMemo(() => {
-        const result = new Map<string, LocationSentimentMetric>()
-        metrics.forEach(metric => { result.set(metric.code, metric); metric.aliases?.forEach(alias => result.set(alias, metric)) })
-        return result
-    }, [metrics])
-    const aggregate = metrics.length ? {
-        positive: metrics.reduce((sum, metric) => sum + metric.positive, 0) / metrics.length,
-        neutral: metrics.reduce((sum, metric) => sum + metric.neutral, 0) / metrics.length,
-        negative: metrics.reduce((sum, metric) => sum + metric.negative, 0) / metrics.length,
-    } : undefined
-    const color = (feature: BoundaryFeature) => {
-        const key = keys.get(feature)
-        if (key === selectedKey) return '#1e293b'
-        if (key === hoveredCode) return '#475569'
-        const metric = [feature.properties.psgc_10d, feature.properties.psgc_code, feature.properties.city_code, feature.properties.prov_code]
-            .map(code => code ? metricByCode.get(code) : undefined).find(Boolean) ?? aggregate
-        return !metric ? '#cbd5e1' : metric.positive >= metric.neutral && metric.positive >= metric.negative ? '#22c55e'
-            : metric.negative >= metric.positive && metric.negative >= metric.neutral ? '#ef4444' : '#f59e0b'
-    }
+    const metricByFeature = useMemo(() => new Map(features.map(feature => [feature, resolveBoundarySentiment(feature, metrics)])), [features, metrics])
+    const color = (feature: BoundaryFeature) => boundarySentimentColor(metricByFeature.get(feature))
     const hoveredFeature = features.find(feature => keys.get(feature) === hoveredCode)
     const fitAll = () => { setFocusCode(''); setHoveredCode(null); setMode('together') }
     const focusArea = (feature: BoundaryFeature) => { setFocusCode(keys.get(feature)!); setHoveredCode(null); setMode('areas') }
@@ -113,8 +116,9 @@ export default function GeoJsonMap({ data, metrics = [], onAreaClick, selectedKe
         <div ref={viewport} className="relative min-h-0 w-full min-w-0 flex-1 overflow-hidden" data-map-viewport>
             {sideBySide ? <div className="grid h-full grid-cols-2 content-start gap-2 overflow-y-auto p-2" role="group" aria-label="Side-by-side area maps">
                 {cards.map(item => item && <button key={keys.get(item.feature)} type="button" onClick={() => focusArea(item.feature)} className="min-w-0 rounded-lg border border-slate-200 bg-white p-2 text-left hover:border-slate-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500" aria-label={`Focus ${getFeatureName(item.feature)}`}>
-                    <svg viewBox="0 0 180 130" className="h-32 w-full" role="img" aria-label={`${getFeatureName(item.feature)} boundary`}><path d={item.path} fill={color(item.feature)} fillRule="evenodd" stroke="#64748b" strokeWidth="0.7" vectorEffect="non-scaling-stroke" /></svg>
-                    <span className="mt-1 block break-words text-xs font-semibold leading-4 text-slate-700">{getFeatureName(item.feature)}</span>
+                    <svg viewBox="0 0 180 130" className="h-24 w-full" role="img" aria-label={`${getFeatureName(item.feature)} boundary`}><path d={item.path} fill={color(item.feature)} fillRule="evenodd" stroke={keys.get(item.feature) === selectedKey ? '#000000' : '#64748b'} strokeWidth={keys.get(item.feature) === selectedKey ? 1.5 : 0.7} vectorEffect="non-scaling-stroke" /></svg>
+                    <span title={getFeatureName(item.feature)} className="mt-1 line-clamp-2 min-h-8 break-words text-xs font-semibold leading-4 text-slate-700">{getFeatureName(item.feature)}</span>
+                    <AreaSentimentLegend name={getFeatureName(item.feature)} metric={metricByFeature.get(item.feature)} />
                 </button>)}
             </div> : <svg viewBox={`0 0 ${size.width} ${size.height}`} width="100%" height="100%" preserveAspectRatio="xMidYMid meet" className="block" role="img" aria-label={ariaLabel}>
                 <g>{projected.map(item => <path key={keys.get(item.feature)} d={item.path} fill={color(item.feature)} fillRule="evenodd" stroke={keys.get(item.feature) === selectedKey ? '#000000' : '#64748b'} strokeWidth={projected.length > 100 ? 0.35 : 0.7} vectorEffect="non-scaling-stroke"
@@ -124,6 +128,10 @@ export default function GeoJsonMap({ data, metrics = [], onAreaClick, selectedKe
                 </path>)}</g>
             </svg>}
         </div>
+
+        {!sideBySide && projected.length === 1 && <div className="shrink-0 bg-white px-3 pb-2">
+            <AreaSentimentLegend name={getFeatureName(projected[0].feature)} metric={metricByFeature.get(projected[0].feature)} />
+        </div>}
 
         <div className="flex h-14 shrink-0 items-center overflow-hidden border-t border-slate-200 bg-white px-3 py-2 text-xs text-slate-500" aria-live="polite"><p className="line-clamp-2">
             {hoveredFeature ? <><span className="font-semibold text-slate-700">{getFeatureName(hoveredFeature)}</span><span className="ml-2">{hoveredFeature.properties.legislativeDistrictId ? 'District' : 'PSGC'} {getFeatureCode(hoveredFeature)}</span></>

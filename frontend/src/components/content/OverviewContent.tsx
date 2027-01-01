@@ -521,6 +521,12 @@ export default function OverviewContent() {
                             {boundaryData ? (
                                 <GeoJsonMap
                                     data={boundaryData}
+                                    metrics={data.areas.map(area => ({
+                                        code: area.id === 'assigned-area'
+                                            ? (election.coverageMode === 'legislative' ? election.legislativeDistrictId : geography.locality || geography.province || geography.region) || area.id
+                                            : area.id,
+                                        mentions: area.mentions, ...area.sentiment,
+                                    }))}
                                     selectedKey={election.coverageMode === 'legislative' && !usingAdministrativeBoundaryFallback
                                         ? election.legislativeDistrictId
                                         : selectedArea}

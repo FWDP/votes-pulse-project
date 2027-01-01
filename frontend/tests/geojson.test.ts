@@ -4,6 +4,7 @@ import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import GeoJsonMap from '../src/components/location/GeoJsonMap'
 import type { BoundaryFeatureCollection } from '../src/types/geography'
+import { boundarySentimentColor, resolveBoundarySentiment } from '../src/utils/boundarySentiment'
 
 import { fitGeoJsonPoints, getGeoJsonBounds } from '../src/utils/geojson'
 import type { GeoJsonPosition } from '../src/types/geography'
@@ -76,4 +77,47 @@ test('Together fits each selected area in a separate frame and exposes individua
   const single = renderToStaticMarkup(React.createElement(GeoJsonMap, { data: { ...data, features: data.features.slice(0, 1) } }))
   assert.equal((single.match(/<path /g) ?? []).length, 1)
   assert.doesNotMatch(single, /Focus map area|Per area/)
+})
+
+test('area legends and map fills use each area’s own sentiment, including a selected area', () => {
+  Object.assign(globalThis, { React })
+  const data: BoundaryFeatureCollection = { type: 'FeatureCollection', features: ['1300000000', '1800000000'].map((code, index) => ({
+    type: 'Feature', properties: { psgc_code: code, psgc_name: index ? 'NIR' : 'NCR' },
+    geometry: { type: 'Polygon', coordinates: [[[121, 10], [122, 10], [122, 11], [121, 10]]] },
+  })) }
+  const html = renderToStaticMarkup(React.createElement(GeoJsonMap, { data, selectedKey: '1300000000', metrics: [
+    { code: '1300000000', mentions: 100, positive: 20, neutral: 30, negative: 50 },
+    { code: '1800000000', mentions: 300, positive: 70, neutral: 10, negative: 20 },
+  ] }))
+  assert.match(html, /aria-label="Sentiment for NCR"/)
+  assert.match(html, /aria-label="Sentiment for NIR"/)
+  for (const value of ['20%', '30%', '50%', '70%', '10%', '100 mentions', '300 mentions']) assert.ok(html.includes(value))
+  assert.match(html, /fill="#ef4444"/)
+  assert.match(html, /fill="#22c55e"/)
+  assert.doesNotMatch(html, /fill="#1e293b"/)
+})
+
+test('region sentiment weights only its own descendants by mention volume', () => {
+  const feature = { type: 'Feature' as const, geometry: null, properties: { psgc_code: '1800000000' } }
+  const metric = resolveBoundarySentiment(feature, [
+    { code: '1830200000', mentions: 100, positive: 10, neutral: 20, negative: 70 },
+    { code: '1806101000', mentions: 300, positive: 90, neutral: 5, negative: 5 },
+    { code: '1381300000', mentions: 100000, positive: 1, neutral: 1, negative: 98 },
+  ])!
+  assert.equal(metric.mentions, 400)
+  assert.equal(metric.positive, 70)
+  assert.equal(metric.neutral, 8.75)
+  assert.equal(metric.negative, 21.25)
+  assert.equal(boundarySentimentColor(metric), '#22c55e')
+})
+
+test('unknown areas have no invented aggregate sentiment and aliases match exact areas', () => {
+  const feature = { type: 'Feature' as const, geometry: null, properties: { psgc_code: '1800000000' } }
+  const unrelated = { code: '1300000000', mentions: 100, positive: 20, neutral: 30, negative: 50 }
+  assert.equal(resolveBoundarySentiment(feature, [unrelated]), undefined)
+  assert.equal(boundarySentimentColor(undefined), '#cbd5e1')
+  assert.equal(resolveBoundarySentiment(feature, [{ ...unrelated, aliases: ['1800000000'] }])?.negative, 50)
+  assert.equal(resolveBoundarySentiment(feature, [{ ...unrelated, code: '1800000000', positive: Number.NaN }]), undefined)
+  assert.equal(resolveBoundarySentiment(feature, [{ ...unrelated, code: '1800000000', mentions: 0 }]), undefined)
+  assert.equal(resolveBoundarySentiment({ ...feature, properties: { psgc_code: '1381300000', prov_code: '1300000000' } }, [unrelated]), undefined)
 })
