@@ -1,6 +1,7 @@
 import type { NextFunction, Request, Response } from 'express'
 import { dbEnabled, query } from '../db'
 import { getPrototypeMobileSession } from '../services/mobileSessions.service'
+import { storedSessionToken } from '../services/sessionTokens'
 
 export interface AuthUser {
   id?: string
@@ -68,7 +69,7 @@ const resolveBearerUser = async (token: string): Promise<AuthUser | null> => {
     WHERE s.token = $1 AND s.expires_at > now() AND u.status = 'active'
     ORDER BY m.tenant_id
     LIMIT 1
-  `, [token])
+  `, [storedSessionToken(token)])
   const row = rows[0]
   if (!row) return null
 

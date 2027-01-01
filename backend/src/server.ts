@@ -12,7 +12,12 @@ const { default: app } = await import('./app')
 const port = Number(process.env.PORT || process.env.BACKEND_PORT || 8787)
 const host = process.env.BACKEND_HOST || '127.0.0.1'
 
-app.listen(port, host, () => {
+const server = app.listen(port, host, () => {
     // eslint-disable-next-line no-console
     console.log(`Backend server listening on http://${host}:${port}`)
 })
+server.headersTimeout = 15_000
+server.requestTimeout = 120_000
+server.keepAliveTimeout = 5_000
+server.maxRequestsPerSocket = 1000
+server.maxConnections = 1000

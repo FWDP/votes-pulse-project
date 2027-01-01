@@ -23,10 +23,16 @@ test('onboards all coverage types, authenticates client workspaces, and rolls ba
     process.env.NODE_ENV = 'production'
     const db = await import('../src/db')
     closeDatabase = db.close
-    for (const file of ['001_init.sql', '002_add_password.sql', '013_web_auth.sql', '014_client_onboarding.sql', '015_client_multi_coverage.sql', '016_client_invitations.sql']) {
+    for (const file of ['001_init.sql', '002_add_password.sql', '013_web_auth.sql', '014_client_onboarding.sql', '015_client_multi_coverage.sql', '016_client_invitations.sql', '017_session_token_storage.sql']) {
       if (file === '015_client_multi_coverage.sql') {
         await db.query(`INSERT INTO users (id,username,email,status,coverage_scope,coverage_code,coverage_value,home_location)
           VALUES ('legacy-user','legacy-user','legacy@example.test','active','locality','1380900000','Navotas','Navotas')`)
+      }
+      if (file === '017_session_token_storage.sql') {
+        await db.query("INSERT INTO tenants (id,slug,name,status) VALUES ('legacy-tenant','legacy','Legacy','active')")
+        await db.query("INSERT INTO workspaces (id,tenant_id,slug,name,product) VALUES ('legacy-workspace','legacy-tenant','legacy','Legacy','votes')")
+        await db.query("INSERT INTO memberships (id,tenant_id,user_id,role,status,workspace_ids) VALUES ('legacy-membership','legacy-tenant','legacy-user','viewer','active','[\"legacy-workspace\"]')")
+        await db.query("INSERT INTO sessions (token,user_id,expires_at) VALUES ('mobile-legacy-session-fixture','legacy-user',now()+interval '1 day')")
       }
       await db.query(await readFile(new URL(`../db/migrations/${file}`, import.meta.url), 'utf8'))
     }
@@ -38,9 +44,20 @@ test('onboards all coverage types, authenticates client workspaces, and rolls ba
     await db.query("INSERT INTO memberships (id,tenant_id,user_id,role,status,workspace_ids) VALUES ('admin-membership','admin-tenant','admin-user','superadmin','active','[]')")
 
     const { createWebSession, getWebSession } = await import('../src/services/webSessions.service')
+    assert.equal((await getWebSession('mobile-legacy-session-fixture'))?.user.id, 'legacy-user')
+    const legacyCredential = await db.query("SELECT token FROM sessions WHERE user_id='legacy-user'")
+    assert.match(legacyCredential.rows[0].token, /^[a-f0-9]{64}$/)
+    assert.notEqual(legacyCredential.rows[0].token, 'mobile-legacy-session-fixture')
+    assert.equal(await getWebSession(legacyCredential.rows[0].token), null)
     const { getClientCoverageOptions } = await import('../src/services/clients.service')
     const { default: router } = await import('../src/routes/clients')
+    const { default: adminRouter } = await import('../src/routes/admin')
+    const { default: reportsRouter } = await import('../src/routes/reports')
+    const { requireSession } = await import('../src/middleware/auth')
+    const { createMobileSession } = await import('../src/services/mobileSessions.service')
     const app = express(); app.use(express.json()); app.use('/clients', router)
+    app.use('/admin', adminRouter); app.use('/reports', reportsRouter)
+    app.get('/probe', requireSession, (request, response) => response.json((request as import('../src/middleware/auth').AuthRequest).auth?.user))
     server = app.listen(0, '127.0.0.1')
     await new Promise<void>(resolve => server!.once('listening', resolve))
     const address = server.address()
@@ -72,6 +89,27 @@ test('onboards all coverage types, authenticates client workspaces, and rolls ba
       assert.equal(session.tenant?.id, client.tenantId)
       assert.equal(session.workspace?.id, client.workspaceId)
       assert.deepEqual(await getWebSession(session.token), session)
+      const clientHeaders = { authorization: `Bearer ${session.token}` }
+      const probeUrl: string = `http://127.0.0.1:${address.port}/probe`
+      const profile: { tenantId: string; workspaceId: string } = await (await fetch(probeUrl, { headers: clientHeaders })).json()
+      assert.equal(profile.tenantId, client.tenantId); assert.equal(profile.workspaceId, client.workspaceId)
+      process.env.MOBILE_AUTH_PROTOTYPE_ONLY = 'true'
+      process.env.MOBILE_PROTOTYPE_PASSWORD = 'unused-test-prototype-password'
+      await assert.rejects(createMobileSession(input.email, 'unused-test-prototype-password'))
+      const mobile = await createMobileSession(input.email, password)
+      assert.equal(mobile.user.id, client.userId); assert.equal(mobile.user.tenantId, client.tenantId)
+      assert.equal(mobile.user.workspaceId, client.workspaceId)
+      if (index === 0) {
+        await db.query("UPDATE memberships SET status='inactive' WHERE user_id=$1", [client.userId])
+        assert.equal((await fetch(probeUrl, { headers: clientHeaders })).status, 401)
+        await db.query("UPDATE memberships SET status='active' WHERE user_id=$1", [client.userId])
+        await db.query("UPDATE tenants SET status='inactive' WHERE id=$1", [client.tenantId])
+        assert.equal((await fetch(probeUrl, { headers: clientHeaders })).status, 401)
+        await db.query("UPDATE tenants SET status='active' WHERE id=$1", [client.tenantId])
+        await db.query("UPDATE memberships SET workspace_ids='[]'::jsonb WHERE user_id=$1", [client.userId])
+        assert.equal((await fetch(`http://127.0.0.1:${address.port}/reports`, { headers: clientHeaders })).status, 403)
+        await db.query('UPDATE memberships SET workspace_ids=$1::jsonb WHERE user_id=$2', [JSON.stringify([client.workspaceId]), client.userId])
+      }
       assert.equal((await fetch(url, { headers: { authorization: `Bearer ${session.token}` } })).status, 403)
       if (coverage.coverageKind === 'party-list') assert.equal(session.user.partyListId, party.id)
       const { rows } = await db.query('SELECT password_hash FROM users WHERE id=$1', [client.userId])
@@ -93,6 +131,12 @@ test('onboards all coverage types, authenticates client workspaces, and rolls ba
     const list = await fetch(url, { headers })
     assert.equal(list.status, 200)
     assert.equal((await list.json()).data.length, 3)
+    const listedSessions = await fetch(`http://127.0.0.1:${address.port}/admin/sessions`, { headers })
+    assert.equal(listedSessions.status, 200)
+    const sessions = await listedSessions.json()
+    assert.ok(sessions.length > 0)
+    assert.ok(sessions.every((session: { id?: string; token?: string }) => session.id && !session.token))
+    assert.ok(!JSON.stringify(sessions).includes(admin.token))
     await assert.rejects(createWebSession('client0', 'incorrect-password'))
   } finally {
     if (server) await new Promise<void>((resolve, reject) => server!.close(error => error ? reject(error) : resolve()))

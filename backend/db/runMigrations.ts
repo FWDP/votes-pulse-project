@@ -25,6 +25,7 @@ const MIGRATION_FILES = [
   '014_client_onboarding.sql',
   '015_client_multi_coverage.sql',
   '016_client_invitations.sql',
+  '017_session_token_storage.sql',
 ]
 
 const connectionString = process.env.DATABASE_URL

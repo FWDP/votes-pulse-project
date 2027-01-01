@@ -26,7 +26,7 @@ test('SMTP invitations activate once, preserve coverage, expire, resend, and rep
     await pool.query(`CREATE SCHEMA ${schema}`)
     process.env.DATABASE_URL = url.toString(); process.env.NODE_ENV = 'production'
     const db = await import('../src/db'); closeDatabase = db.close
-    for (const name of ['001_init.sql', '002_add_password.sql', '013_web_auth.sql', '014_client_onboarding.sql', '015_client_multi_coverage.sql', '016_client_invitations.sql']) {
+    for (const name of ['001_init.sql', '002_add_password.sql', '013_web_auth.sql', '014_client_onboarding.sql', '015_client_multi_coverage.sql', '016_client_invitations.sql', '017_session_token_storage.sql']) {
       await db.query(await readFile(new URL(`../db/migrations/${name}`, import.meta.url), 'utf8'))
     }
     const adminPassword = 'test-only-admin-password'

@@ -4,6 +4,7 @@ import type { WebSession, WebUser } from '../../../shared/webAuth'
 import { authMemberships } from '../config/auth.config'
 import { developmentWebUsers } from '../config/webAuth.config'
 import { dbEnabled, query } from '../db'
+import { storedSessionToken } from './sessionTokens'
 import { createDevelopmentMobileSession, getPrototypeMobileSession, revokeMobileSession } from './mobileSessions.service'
 
 // Track browser issuance separately: prototype mobile credentials must never
@@ -56,7 +57,7 @@ export const createWebSession = async (username: string, password: string): Prom
     if (!row?.password_hash || !await bcrypt.compare(password, row.password_hash)) throw new WebAuthenticationError()
     const token = `mobile-${randomUUID()}`
     const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString()
-    await query('INSERT INTO sessions (token, user_id, expires_at) VALUES ($1, $2, $3)', [token, row.id, expiresAt])
+    await query('INSERT INTO sessions (token, user_id, expires_at) VALUES ($1, $2, $3)', [storedSessionToken(token), row.id, expiresAt])
     return { token, expiresAt, user: databaseWebUser(row), ...sessionWorkspace(row) }
   }
   if (process.env.NODE_ENV === 'production') throw new WebAuthenticationError()
@@ -96,7 +97,7 @@ export const getWebSession = async (token: string): Promise<WebSession | null> =
       LEFT JOIN workspaces w ON w.id = (m.workspace_ids->>0) AND w.tenant_id = m.tenant_id
       WHERE s.token = $1 AND s.expires_at > now() AND u.status = 'active'
       ORDER BY m.tenant_id LIMIT 1
-    `, [token])
+    `, [storedSessionToken(token)])
     const row = rows[0]
     return row ? { token, expiresAt: new Date(row.expires_at).toISOString(), user: databaseWebUser(row), ...sessionWorkspace(row) } : null
   }

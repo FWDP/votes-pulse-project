@@ -3,6 +3,7 @@ import bcrypt from 'bcryptjs'
 
 import type { MobileSession, MobileSessionUser } from '../../../shared/mobileSessions'
 import { dbEnabled, query } from '../db'
+import { storedSessionToken } from './sessionTokens'
 
 type StoredSession = MobileSession & { expiresAt: string }
 
@@ -107,7 +108,7 @@ export const createMobileSession = async (
     if (!row?.password_hash || !await bcrypt.compare(password, row.password_hash)) throw new Error('Invalid email or password.')
     const token = `mobile-${randomUUID()}`
     const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString()
-    await query('INSERT INTO sessions (token, user_id, expires_at) VALUES ($1,$2,$3)', [token, row.id, expiresAt])
+    await query('INSERT INTO sessions (token, user_id, expires_at) VALUES ($1,$2,$3)', [storedSessionToken(token), row.id, expiresAt])
     const role = String(row.role).toLowerCase()
     return {
         token, expiresAt, mode: 'connected', user: {
@@ -149,6 +150,6 @@ export const createDevelopmentMobileSession = (user: MobileSessionUser): MobileS
 export const revokeMobileSession = async (token: string) => {
     sessions.delete(token)
     if (dbEnabled && token.startsWith('mobile-')) {
-        await query('DELETE FROM sessions WHERE token = $1', [token])
+        await query('DELETE FROM sessions WHERE token = $1', [storedSessionToken(token)])
     }
 }

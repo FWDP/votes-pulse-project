@@ -2,7 +2,6 @@ import { Router } from 'express'
 import { query, dbEnabled } from '../db'
 import { requireSession, type AuthRequest } from '../middleware/auth'
 import clientsRouter from './clients'
-import { createHash } from 'node:crypto'
 
 const router = Router()
 
@@ -25,7 +24,7 @@ router.get('/sessions', async (req, res) => {
         FROM sessions s
         LEFT JOIN users u ON u.id = s.user_id
         ORDER BY s.expires_at DESC LIMIT 100`)
-      return res.json(rows.map((r: any) => ({ id: createHash('sha256').update(r.token).digest('hex').slice(0, 24), user: { id: r.user_id, email: r.email, displayName: r.display_name }, expires_at: r.expires_at })))
+      return res.json(rows.map((r: any) => ({ id: r.token.slice(0, 24), user: { id: r.user_id, email: r.email, displayName: r.display_name }, expires_at: r.expires_at })))
     } catch (err) {
       console.error('Admin /sessions error', err)
       return res.status(500).json({ error: 'Unable to list sessions' })

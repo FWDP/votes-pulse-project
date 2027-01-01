@@ -17,6 +17,11 @@ if (!connectionString) {
   process.exit(1)
 }
 
+const seedPassword = process.env.SEED_PASSWORD
+if (!seedPassword || seedPassword.length < 12 || Buffer.byteLength(seedPassword, 'utf8') > 72) {
+  console.error('Set SEED_PASSWORD to at least 12 characters and no more than 72 UTF-8 bytes before seeding accounts.')
+  process.exit(1)
+}
 const pool = new Pool({ connectionString })
 
 const upsert = async (text: string, params: any[]) => {
@@ -34,9 +39,7 @@ const run = async () => {
       await upsert('INSERT INTO tenants (id, slug, name, status) VALUES ($1,$2,$3,$4) ON CONFLICT (id) DO UPDATE SET slug = EXCLUDED.slug, name = EXCLUDED.name, status = EXCLUDED.status', [t.id, t.slug, t.name, t.status])
     }
     for (const u of authUsers) {
-      // For seeded demo accounts, set a default password of 'password' (hashed).
-      const password = process.env.SEED_PASSWORD ?? 'password'
-      const hash = await bcrypt.hash(password, 10)
+      const hash = await bcrypt.hash(seedPassword, 12)
       const profile = developmentWebUsers.find(user => user.id === u.id)!
       await upsert(`INSERT INTO users (id, email, display_name, job_title, status, password_hash, username,
         license_tier, home_location, coverage_scope, coverage_value, coverage_code, province_code, region_code)

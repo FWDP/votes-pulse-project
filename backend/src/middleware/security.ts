@@ -1,7 +1,8 @@
 import type { ErrorRequestHandler, RequestHandler } from 'express'
 import multer from 'multer'
+import { webContentSecurityPolicy } from '../../../shared/securityPolicy'
 
-export const contentSecurityPolicy = "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob:; font-src 'self' data: https://fonts.gstatic.com; connect-src 'self'"
+export const contentSecurityPolicy = webContentSecurityPolicy(process.env.VITE_API_BASE_URL)
 
 export const securityHeaders: RequestHandler = (request, response, next) => {
   response.set({

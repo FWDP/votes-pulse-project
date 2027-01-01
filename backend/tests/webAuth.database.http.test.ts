@@ -3,6 +3,7 @@ import test from 'node:test'
 import type { AddressInfo } from 'node:net'
 import bcrypt from 'bcryptjs'
 import express from 'express'
+import { storedSessionToken } from '../src/services/sessionTokens'
 import { Pool } from 'pg'
 
 // Never connect to a real DB or let dotenv discover credentials.
@@ -58,7 +59,8 @@ test('database web auth always uses bcrypt, persists mobile tokens, and revokes 
     assert.equal(session.user.username, 'analyst')
     assert.equal(session.user.isSuperadmin, false)
     assert.equal(session.user.coverageCode, '0301411000')
-    assert.equal(sessions.has(session.token), true)
+    assert.equal(sessions.has(storedSessionToken(session.token)), true)
+    assert.equal(sessions.has(session.token), false)
     const headers = { authorization: `Bearer ${session.token}` }
     const protectedResponse = await fetch(url.replace('/auth/session', '/web-auth-probe'), { headers })
     assert.equal(protectedResponse.status, 200)
@@ -66,7 +68,7 @@ test('database web auth always uses bcrypt, persists mobile tokens, and revokes 
     const current = await fetch(url, { headers })
     assert.equal(current.status, 200)
     assert.deepEqual(await current.json(), session)
-    const stored = sessions.get(session.token)!
+    const stored = sessions.get(storedSessionToken(session.token))!
     stored.expires_at = new Date(0).toISOString()
     assert.equal((await fetch(url, { headers })).status, 401)
     stored.expires_at = session.expiresAt
@@ -85,7 +87,7 @@ test('database web auth always uses bcrypt, persists mobile tokens, and revokes 
     assert.equal((await fetch(url, { headers })).status, 503)
     broken = false
     assert.equal((await fetch(url, { method: 'DELETE', headers })).status, 204)
-    assert.equal(sessions.has(session.token), false)
+    assert.equal(sessions.has(storedSessionToken(session.token)), false)
     assert.equal((await fetch(url, { headers })).status, 401)
   } finally {
     broken = false
