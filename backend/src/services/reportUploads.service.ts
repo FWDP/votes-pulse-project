@@ -49,6 +49,11 @@ export async function attachmentFile(filename: string): Promise<string> {
   return file
 }
 
+export function validateUploadHeader(name: string, mime: string, header: Buffer): void {
+  validateUploadMetadata(name, mime)
+  if (!formats[mime]?.matches(header)) throw new RequestValidationError('Attachment contents do not match the declared file type.', 415)
+}
+
 export async function validateUploadContent(file: Express.Multer.File): Promise<void> {
   validateUploadMetadata(file.originalname, file.mimetype)
   const handle = await fs.open(file.path, 'r')

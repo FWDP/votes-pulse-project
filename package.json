@@ -20,7 +20,7 @@
     "test:security": "node --import tsx --test backend/tests/security.test.ts backend/tests/mobileSecurity.test.ts",
     "test:maps": "node --import tsx --test backend/tests/geography.boundaries.test.ts backend/tests/geography.fallback.test.ts backend/tests/geography.coverage.test.ts backend/tests/geography.visayas.test.ts backend/tests/geography.security.test.ts frontend/tests/geojson.test.ts frontend/tests/ncrDistricts.test.ts",
     "test:reports": "env FIELD_REPORTS_MEMORY_ONLY=true node --import tsx --test backend/tests/fieldReports.service.test.ts",
-    "test:release": "npm run test:reports && npm run test:auth && npm run test:security && npm run test:clients && npm run test:invitations && npm run type-check && npm run mobile:type-check && npm run build",
+    "test:release": "npm run test:reports && npm run test:auth && npm run test:security && npm run test:storage && npm run test:clients && npm run test:invitations && npm run type-check && npm run mobile:type-check && npm run build",
     "dev": "concurrently -k \"npm:dev:server\" \"npm:dev:client\"",
     "dev:client": "vite",
     "dev:server": "tsx watch backend/src/server.ts",
@@ -32,9 +32,15 @@
     "build": "vite build",
     "preview": "vite preview",
     "start:server": "node dist-server/index.js",
-    "type-check": "tsc --noEmit -p tsconfig.app.json --pretty false && tsc --noEmit -p tsconfig.server.json --pretty false"
+    "type-check": "tsc --noEmit -p tsconfig.app.json --pretty false && tsc --noEmit -p tsconfig.server.json --pretty false",
+    "uploads:migrate": "tsx backend/scripts/migrateUploads.ts",
+    "uploads:cleanup": "tsx backend/scripts/cleanupUploads.ts",
+    "test:storage": "node --import tsx --test backend/tests/objectStorage.test.ts",
+    "test:storage:database": "node --import tsx --test backend/tests/cloud.database.test.ts"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1200.0",
+    "@aws-sdk/s3-request-presigner": "^3.1200.0",
     "bcryptjs": "^3.0.3",
     "cors": "^2.8.5",
     "dotenv": "^17.4.2",

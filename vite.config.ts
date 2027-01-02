@@ -4,6 +4,7 @@ import { webContentSecurityPolicy } from './shared/securityPolicy.ts'
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), 'VITE_')
+  if (process.env.VERCEL && (!env.VITE_UPLOAD_ORIGIN || !/^https:\/\//.test(env.VITE_UPLOAD_ORIGIN))) throw new Error('Set VITE_UPLOAD_ORIGIN to your HTTPS Supabase Storage origin before building on Vercel.')
   const securityPolicy: Plugin = {
     name: 'production-security-policy',
     apply: 'build',
@@ -11,7 +12,7 @@ export default defineConfig(({ mode }) => {
       tag: 'meta',
       attrs: {
         'http-equiv': 'Content-Security-Policy',
-        content: webContentSecurityPolicy(env.VITE_API_BASE_URL).replace("frame-ancestors 'none'; ", ''),
+        content: webContentSecurityPolicy(env.VITE_API_BASE_URL, env.VITE_UPLOAD_ORIGIN).replace("frame-ancestors 'none'; ", ''),
       },
       injectTo: 'head-prepend',
     }],

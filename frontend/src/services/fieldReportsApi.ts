@@ -78,3 +78,21 @@ export const reviseFieldReportEvidence = (
     headers: withToken(token),
     body: JSON.stringify(update),
 })
+
+export async function uploadReportFiles(files: File[], token: string) {
+  const configuration=await requestJson<{storage:string}>('/api/reports/upload/config',{headers:withToken(token)})
+  if(configuration.storage !== 's3') {
+    const body=new FormData();files.forEach(file=>body.append('attachments',file))
+    return requestJson<{files:any[]}>('/api/reports/upload',{method:'POST',headers:withToken(token),body})
+  }
+  const prepared=await requestJson<{uploads:{filename:string;url:string;contentType:string}[]}>('/api/reports/upload/prepare',{
+    method:'POST',headers:withToken(token),body:JSON.stringify({files:files.map(file=>({name:file.name,type:file.type,size:file.size}))})})
+  const uploaded=[]
+  for(const [index,item] of prepared.uploads.entries()) {
+    const response=await fetch(item.url,{method:'PUT',headers:{'Content-Type':item.contentType},body:files[index],credentials:'omit'})
+    if(!response.ok) throw new Error('Unable to upload attachment to storage.')
+    const result=await requestJson<{file:any}>('/api/reports/upload/complete',{method:'POST',headers:withToken(token),body:JSON.stringify({filename:item.filename})})
+    uploaded.push(result.file)
+  }
+  return {files:uploaded}
+}

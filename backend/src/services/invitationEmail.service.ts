@@ -5,7 +5,7 @@ export class InvitationEmailConfigurationError extends Error {}
 function emailConfiguration() {
   const host = process.env.SMTP_HOST?.trim()
   const from = process.env.EMAIL_FROM?.trim()
-  const appUrl = process.env.PUBLIC_APP_URL?.trim()
+  const appUrl = process.env.PUBLIC_APP_URL?.trim() || (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : undefined)
   if (!host || !from || !appUrl) throw new InvitationEmailConfigurationError('Configure SMTP_HOST, EMAIL_FROM and PUBLIC_APP_URL to enable invitations.')
   if (!/^[^\s@<>,;:"\\]+@[^\s@<>,;:"\\]+\.[^\s@<>,;:"\\]+$/.test(from)) throw new InvitationEmailConfigurationError('EMAIL_FROM must be a sender email address.')
   const url = new URL(appUrl)

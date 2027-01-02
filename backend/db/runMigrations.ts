@@ -26,6 +26,8 @@ const MIGRATION_FILES = [
   '015_client_multi_coverage.sql',
   '016_client_invitations.sql',
   '017_session_token_storage.sql',
+  '018_cloud_storage.sql',
+  '019_supabase_private_api.sql',
 ]
 
 const connectionString = process.env.DATABASE_URL

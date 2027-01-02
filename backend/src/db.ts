@@ -14,7 +14,7 @@ const connectionString = process.env.DATABASE_URL
 export const dbEnabled = Boolean(connectionString)
 let pool: Pool | undefined
 if (dbEnabled) {
-  pool = new Pool({ connectionString, max: 10, connectionTimeoutMillis: 5000, idleTimeoutMillis: 30_000, statement_timeout: 15_000 })
+  pool = new Pool({ connectionString, max: process.env.VERCEL ? 3 : 10, connectionTimeoutMillis: 5000, idleTimeoutMillis: 30_000, statement_timeout: 15_000 })
 }
 
 export const query = async (text: string, params?: any[], client?: any) => {

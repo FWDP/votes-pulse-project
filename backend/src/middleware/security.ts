@@ -1,8 +1,9 @@
 import type { ErrorRequestHandler, RequestHandler } from 'express'
 import multer from 'multer'
+import { query } from '../db'
 import { webContentSecurityPolicy } from '../../../shared/securityPolicy'
 
-export const contentSecurityPolicy = webContentSecurityPolicy(process.env.VITE_API_BASE_URL)
+export const contentSecurityPolicy = webContentSecurityPolicy(process.env.VITE_API_BASE_URL, process.env.VITE_UPLOAD_ORIGIN)
 
 export const securityHeaders: RequestHandler = (request, response, next) => {
   response.set({
@@ -17,9 +18,25 @@ export const securityHeaders: RequestHandler = (request, response, next) => {
   next()
 }
 
-export function createRateLimiter(max: number, windowMs = 60_000, maxKeys = 10_000): RequestHandler {
+export function createRateLimiter(max: number, windowMs = 60_000, maxKeys = 10_000, namespace = `limit-${max}-${windowMs}`): RequestHandler {
   const entries = new Map<string, { count: number; resetAt: number }>()
-  return (request, response, next) => {
+  return async (request, response, next) => {
+    if (process.env.VERCEL) {
+      try {
+        const ip = String(request.headers['x-forwarded-for'] ?? request.ip ?? 'unknown').split(',')[0].trim().slice(0,128)
+        const bucket = `${namespace}:${ip}`
+        const { rows } = await query(`INSERT INTO api_rate_limits(bucket,hits,reset_at) VALUES($1,1,now()+$2*interval '1 millisecond')
+          ON CONFLICT(bucket) DO UPDATE SET hits=CASE WHEN api_rate_limits.reset_at<=now() THEN 1 ELSE api_rate_limits.hits+1 END,
+          reset_at=CASE WHEN api_rate_limits.reset_at<=now() THEN now()+$2*interval '1 millisecond' ELSE api_rate_limits.reset_at END
+          RETURNING hits,reset_at`,[bucket,windowMs])
+        if (rows[0].hits > max) {
+          response.setHeader('Retry-After',String(Math.max(1,Math.ceil((new Date(rows[0].reset_at).getTime()-Date.now())/1000))))
+          return response.status(429).json({error:'Too many requests. Please try again later.'})
+        }
+        if (rows[0].hits === 1) await query('DELETE FROM api_rate_limits WHERE bucket IN (SELECT bucket FROM api_rate_limits WHERE reset_at<now() LIMIT 100)')
+        return next()
+      } catch { return response.status(503).json({error:'Request protection is temporarily unavailable.'}) }
+    }
     const now = Date.now()
     for (const [key, value] of entries) if (value.resetAt <= now) entries.delete(key)
     const key = request.ip ?? request.socket.remoteAddress ?? 'unknown'

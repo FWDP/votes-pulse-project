@@ -3,6 +3,9 @@ import path from 'path'
 import { createHash, randomUUID } from 'node:crypto'
 import { Router } from 'express'
 import multer from 'multer'
+import { pipeline } from 'node:stream/promises'
+import { Readable } from 'node:stream'
+import { cloudUploads, prepareObjectUploads, finishObjectUpload, readyObject, streamObject } from '../services/objectStorage.service'
 
 import { requireSession, type AuthRequest } from '../middleware/auth'
 import {
@@ -30,7 +33,7 @@ import { attachmentFile, attachmentRoute, filenameFromAttachmentUrl, uploadOwner
 const router = Router()
 const uploadDir = path.resolve(process.cwd(), 'backend', 'uploads')
 
-fs.mkdirSync(uploadDir, { recursive: true })
+if (!cloudUploads() && !process.env.VERCEL) fs.mkdirSync(uploadDir, { recursive: true })
 
 const storage = multer.diskStorage({
   destination: (_req, _file, callback) => {
@@ -103,7 +106,7 @@ async function authorizeAttachments(request: AuthRequest, attachments: FieldRepo
     if (!filename.startsWith(prefix) && !await canAccessReportAttachment(scope, getViewer(request), attachment.remoteUrl)) {
       throw new RequestValidationError('Attachment is not available to this account.', 403)
     }
-    return { ...attachment, sha256: await hashFile(await attachmentFile(filename)) }
+    return { ...attachment, sha256: cloudUploads() ? (await readyObject(filename, scope)).sha256 : await hashFile(await attachmentFile(filename)) }
   }))
 }
 
@@ -224,7 +227,21 @@ router.post('/', async (request: AuthRequest, response) => {
   }
 })
 
-router.post('/upload', createRateLimiter(10), upload.array('attachments', 10), async (req, res) => {
+router.get('/upload/config', (_request, response) => response.json({ storage: cloudUploads() ? 's3' : 'local' }))
+router.post('/upload/prepare', createRateLimiter(10), async (request: AuthRequest, response) => {
+  if (!cloudUploads()) return response.status(409).json({error:'Direct uploads are not enabled.'})
+  const scope = {...getScope(request),userId:request.auth!.user!.id!}
+  return response.json({uploads:await prepareObjectUploads(scope,request.body?.files)})
+})
+router.post('/upload/complete', createRateLimiter(100), async (request: AuthRequest, response) => {
+  if (!cloudUploads()) return response.status(409).json({error:'Direct uploads are not enabled.'})
+  const scope = {...getScope(request),userId:request.auth!.user!.id!}
+  return response.json({file:await finishObjectUpload(scope,request.body?.filename)})
+})
+router.post('/upload', (request, response, next) => {
+  if (cloudUploads() || process.env.VERCEL) return response.status(409).json({error:'Use the direct upload flow for object storage.'})
+  next()
+}, createRateLimiter(10), upload.array('attachments', 10), async (req, res) => {
   const files = req.files as Express.Multer.File[] | undefined ?? []
   try {
   if (!files.length) throw new RequestValidationError('Select at least one attachment.')
@@ -258,6 +275,14 @@ router.get('/files/:filename', async (req: AuthRequest, res) => {
   const ownPrefix = uploadOwnerPrefix(scope.tenantId, scope.workspaceId, req.auth!.user!.id!)
   if (!filename.startsWith(ownPrefix) && !await canAccessReportAttachment(scope, getViewer(req), attachmentRoute + filename)) {
     return res.status(404).json({ error: 'Attachment not found.' })
+  }
+  if (cloudUploads()) {
+    const row=await readyObject(filename,scope)
+    const object=await streamObject(row)
+    if (!object.Body) return res.status(404).json({error:'Attachment not found.'})
+    res.set({'Cache-Control':'no-store','Content-Type':'application/octet-stream','Content-Disposition':`attachment; filename="${filename}"`})
+    await pipeline(object.Body as Readable,res)
+    return
   }
   const filePath = await attachmentFile(filename)
   res.setHeader('Cache-Control', 'no-store')

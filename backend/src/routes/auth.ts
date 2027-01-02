@@ -2,6 +2,7 @@ import { Router } from 'express'
 import { parseBearerToken } from '../middleware/auth'
 import { createWebSession, getWebSession, revokeWebSession, WebAuthenticationError } from '../services/webSessions.service'
 import invitationsRouter from './invitations'
+import { createRateLimiter } from '../middleware/security'
 
 const router = Router()
 router.use('/invitations', invitationsRouter)
@@ -10,34 +11,7 @@ router.use((_request, response, next) => {
   next()
 })
 
-// Process-local protection uses Express's explicitly configured proxy trust.
-// A deployment behind a proxy should apply an additional shared edge limiter.
-const loginAttempts = new Map<string, { count: number; resetAt: number }>()
-const loginWindowMs = 60_000
-const maxLoginAttempts = 20
-const maxTrackedIps = 1000
-
-router.post('/session', async (request, response) => {
-  const now = Date.now()
-  for (const [ip, entry] of loginAttempts) {
-    if (entry.resetAt <= now) loginAttempts.delete(ip)
-  }
-  const ip = request.ip ?? request.socket.remoteAddress ?? 'unknown'
-  let attempts = loginAttempts.get(ip)
-  if (!attempts) {
-    // Refuse new buckets when full, rather than evicting active limits.
-    if (loginAttempts.size >= maxTrackedIps) {
-      response.setHeader('Retry-After', '60')
-      return response.status(429).json({ error: 'Too many login attempts. Try again later.' })
-    }
-    attempts = { count: 0, resetAt: now + loginWindowMs }
-    loginAttempts.set(ip, attempts)
-  }
-  attempts.count += 1
-  if (attempts.count > maxLoginAttempts) {
-    response.setHeader('Retry-After', String(Math.max(1, Math.ceil((attempts.resetAt - now) / 1000))))
-    return response.status(429).json({ error: 'Too many login attempts. Try again later.' })
-  }
+router.post('/session', createRateLimiter(20,60_000,1000,'web-login'), async (request, response) => {
   const username = typeof request.body?.username === 'string' ? request.body.username.trim() : ''
   const password = typeof request.body?.password === 'string' ? request.body.password : ''
   if (!username || !password || username.length > 160 || password.length > 1024) {

@@ -16,6 +16,7 @@ import {
   createFieldReport as createFieldReportRecord,
   listFieldReports as listFieldReportRecords,
   listFieldReportTopics,
+  uploadReportFiles,
   reviseFieldReportEvidence,
   updateFieldReport as updateFieldReportRecord,
 } from '../services/fieldReportsApi'
@@ -261,22 +262,9 @@ export default function FieldReportsPage() {
       return
     }
 
-    const formData = new FormData()
-    nextFiles.forEach(file => formData.append('attachments', file))
-
     setUploadingAttachments(true)
     try {
-      const response = await fetch(getApiUrl('/api/reports/upload'), {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${apiToken}` },
-        body: formData,
-      })
-
-      if (!response.ok) {
-        throw new Error('Unable to upload attachments')
-      }
-
-      const payload = await response.json() as { files?: Array<{ name: string; type: string; size: number; path?: string; sha256?: string }> }
+      const payload = await uploadReportFiles(nextFiles, apiToken)
       const uploaded = (payload.files ?? []).map(file => ({
         name: file.name,
         type: file.type || 'application/octet-stream',

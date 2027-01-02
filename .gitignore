@@ -14,3 +14,5 @@ data/cache/
 uploads/
 .qwen/
 .github/
+# Local Vercel project links and pulled environment files
+.vercel/

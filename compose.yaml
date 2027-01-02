@@ -1,3 +1,5 @@
+name: votes
+
 services:
   migrate:
     build:

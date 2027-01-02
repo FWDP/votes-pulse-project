@@ -275,3 +275,7 @@ npm run test:release
 ```
 
 Include screenshots for visible interface changes and update the corresponding document when changing data provenance, environment configuration, or deployment controls.
+
+## Vercel, external PostgreSQL, and Supabase Storage
+
+See [the deployment and migration guide](deploy/supabase-vercel.md) for external PostgreSQL, private file storage, environment settings, and cutover validation.
